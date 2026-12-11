@@ -91,23 +91,6 @@ void main() async {
   );
 }
 
-/// Headless background entrypoint for Android foreground service / boot resume.
-@pragma('vm:entry-point')
-void downloadServiceMain() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  final settingsRepository = SettingsRepository();
-  final settings = await settingsRepository.loadSettings();
-
-  if (!settings.autoResumeInterrupted) {
-    return;
-  }
-
-  final repository = SqliteDownloadRepository();
-  final manager = DownloadManager(repository: repository, settings: settings);
-  await manager.init();
-  await manager.resumeInterruptedTasks();
-}
-
 class NetGetApp extends StatefulWidget {
   final DownloadManager manager;
   final SettingsRepository? settingsRepository;

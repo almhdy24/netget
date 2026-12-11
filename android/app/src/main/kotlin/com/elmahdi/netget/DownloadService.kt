@@ -10,16 +10,11 @@ import android.net.NetworkRequest
 import android.os.Binder
 import android.os.Build
 import android.os.IBinder
-import io.flutter.FlutterInjector
-import io.flutter.embedding.engine.FlutterEngine
-import io.flutter.embedding.engine.FlutterEngineCache
-import io.flutter.embedding.engine.dart.DartExecutor
 
 class DownloadService : Service() {
 
     companion object {
         const val CACHED_ENGINE_ID = "netget_engine"
-        const val ACTION_AUTO_RESUME_BOOT = "ACTION_AUTO_RESUME_BOOT"
     }
 
     inner class LocalBinder : Binder() {
@@ -40,9 +35,6 @@ class DownloadService : Service() {
     private var connectivityManager: ConnectivityManager? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
-    // Headless Flutter engine reference
-    private var headlessEngine: FlutterEngine? = null
-
     override fun onCreate() {
         super.onCreate()
         notificationHelper = NotificationHelper(this)
@@ -52,37 +44,9 @@ class DownloadService : Service() {
     override fun onBind(intent: Intent?): IBinder = binder
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        intent?.let {
-            val action = it.action
-            if (action == ACTION_AUTO_RESUME_BOOT) {
-                ensureHeadlessEngineRunning()
-            }
-        }
-        return START_STICKY
-    }
-
-    /**
-     * Initializes and caches a headless FlutterEngine running downloadServiceMain
-     * if an engine is not currently cached.
-     */
-    fun ensureHeadlessEngineRunning(): FlutterEngine {
-        var engine = FlutterEngineCache.getInstance().get(CACHED_ENGINE_ID)
-        if (engine == null) {
-            engine = FlutterEngine(this)
-            val flutterLoader = FlutterInjector.instance().flutterLoader()
-            if (!flutterLoader.initialized()) {
-                flutterLoader.startInitialization(this)
-                flutterLoader.ensureInitializationComplete(this, null)
-            }
-            val entrypoint = DartExecutor.DartEntrypoint(
-                flutterLoader.findAppBundlePath(),
-                "downloadServiceMain"
-            )
-            engine.dartExecutor.executeDartEntrypoint(entrypoint)
-            FlutterEngineCache.getInstance().put(CACHED_ENGINE_ID, engine)
-        }
-        headlessEngine = engine
-        return engine
+        // The cached Dart engine owns transfers. Recovery after process death
+        // happens when the user opens NetGet and its database is loaded.
+        return START_NOT_STICKY
     }
 
     // Active transfers reported from Dart DownloadManager
@@ -117,7 +81,7 @@ class DownloadService : Service() {
         onUpdateListener?.invoke(mapOf("event" to "onTimeout"))
         dartActiveCount = 0
 
-        notificationHelper.notifyTimeout(NotificationHelper.SUMMARY_NOTIFICATION_ID)
+        runCatching { notificationHelper.notifyTimeout(NotificationHelper.SUMMARY_NOTIFICATION_ID) }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(STOP_FOREGROUND_DETACH)
         } else {
@@ -137,7 +101,11 @@ class DownloadService : Service() {
 
             networkCallback = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
-                    onUpdateListener?.invoke(mapOf("event" to "onNetworkAvailable"))
+                    onUpdateListener?.invoke(mapOf("event" to "networkChanged"))
+                }
+
+                override fun onLost(network: Network) {
+                    onUpdateListener?.invoke(mapOf("event" to "networkChanged"))
                 }
             }
             connectivityManager?.registerNetworkCallback(request, networkCallback!!)
@@ -190,9 +158,7 @@ class DownloadService : Service() {
 
     override fun onDestroy() {
         notificationHelper.releaseSoundPool()
-        networkCallback?.let { connectivityManager?.unregisterNetworkCallback(it) }
-        headlessEngine?.destroy()
-        headlessEngine = null
+        networkCallback?.let { runCatching { connectivityManager?.unregisterNetworkCallback(it) } }
         super.onDestroy()
     }
 }

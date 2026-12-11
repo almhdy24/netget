@@ -1,6 +1,6 @@
+import '../../l10n/strings.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import '../../core/constants.dart';
 import '../../data/settings_repository.dart';
 import '../../models/app_settings.dart';
@@ -202,40 +202,6 @@ class _SettingsDialogState extends State<SettingsDialog> {
                       },
                     ),
                     if (Platform.isAndroid) ...[
-                      SwitchListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(
-                          isArabic
-                              ? 'استئناف التحميل عند تشغيل الهاتف'
-                              : 'Auto-resume on phone boot',
-                          style: const TextStyle(fontSize: 12.5),
-                        ),
-                        subtitle: Text(
-                          isArabic
-                              ? 'بدء خدمة التحميل في الخلفية بعد إعادة تشغيل الجهاز'
-                              : 'Start background download service after system reboot',
-                          style: const TextStyle(fontSize: 10.5),
-                        ),
-                        value: _settings.autoResumeOnBoot,
-                        onChanged: (val) async {
-                          await _updateSettings(
-                            _settings.copyWith(autoResumeOnBoot: val),
-                          );
-                          AnalyticsService.trackSettingChanged(
-                            settingName: 'auto_resume_on_boot',
-                            settingValue: '$val',
-                          );
-                          try {
-                            const platform = MethodChannel(
-                              'com.elmahdi.netget/engine',
-                            );
-                            await platform.invokeMethod('setAutoResumeOnBoot', {
-                              'enabled': val,
-                            });
-                          } catch (_) {}
-                        },
-                      ),
                       ListTile(
                         dense: true,
                         contentPadding: EdgeInsets.zero,
@@ -256,7 +222,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                         subtitle: Text(
                           isArabic
                               ? 'ضبط سقف استهلاك الهاتف وجدولة الساعات الليلية'
-                              : 'Configure monthly data limit and free night bundle hours',
+                              : 'Set a mobile data limit and exclude your free hours',
                           style: const TextStyle(fontSize: 10.5),
                         ),
                         trailing: Icon(
@@ -294,7 +260,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                         subtitle: Text(
                           isArabic
                               ? 'حماية التحميلات من إيقاف النظام في الخلفية'
-                              : 'Protect downloads from aggressive OEM battery killers',
+                              : 'Allow background transfers when the screen is off',
                           style: const TextStyle(fontSize: 10.5),
                         ),
                         trailing: Icon(
@@ -314,7 +280,10 @@ class _SettingsDialogState extends State<SettingsDialog> {
                     const Divider(height: 20),
 
                     // --- APPEARANCE ---
-                    _buildSectionHeader('APPEARANCE', colorScheme),
+                    _buildSectionHeader(
+                      context.strings.appearance,
+                      colorScheme,
+                    ),
                     const SizedBox(height: 8),
                     SegmentedButton<ThemeMode>(
                       segments: [
@@ -322,7 +291,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                           value: ThemeMode.system,
                           icon: const Icon(Icons.brightness_auto, size: 14),
                           label: Text(
-                            isArabic ? 'تلقائي' : 'System',
+                            context.strings.systemTheme,
                             style: const TextStyle(fontSize: 11.5),
                           ),
                         ),
@@ -330,7 +299,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                           value: ThemeMode.light,
                           icon: const Icon(Icons.light_mode, size: 14),
                           label: Text(
-                            isArabic ? 'فاتح' : 'Light',
+                            context.strings.lightTheme,
                             style: const TextStyle(fontSize: 11.5),
                           ),
                         ),
@@ -338,7 +307,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                           value: ThemeMode.dark,
                           icon: const Icon(Icons.dark_mode, size: 14),
                           label: Text(
-                            isArabic ? 'داكن' : 'Dark',
+                            context.strings.darkTheme,
                             style: const TextStyle(fontSize: 11.5),
                           ),
                         ),
@@ -383,7 +352,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                     const Divider(height: 20),
 
                     // --- PRIVACY & TELEMETRY ---
-                    _buildSectionHeader('PRIVACY', colorScheme),
+                    _buildSectionHeader(context.strings.privacy, colorScheme),
                     const SizedBox(height: 6),
                     SwitchListTile(
                       dense: true,

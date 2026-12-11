@@ -68,6 +68,7 @@ class TaskStore {
     String id,
     DownloadTask Function(DownloadTask current) updater, {
     bool notifyAggregate = false,
+    bool persist = true,
   }) {
     final idx = _tasks.indexWhere((t) => t.id == id);
     if (idx < 0) return null;
@@ -85,8 +86,10 @@ class TaskStore {
       notifier.value = updated;
     }
 
-    onTaskPersist?.call(updated);
-    onScheduleSave?.call(_tasks);
+    if (persist) {
+      onTaskPersist?.call(updated);
+      onScheduleSave?.call(_tasks);
+    }
 
     if (notifyAggregate) {
       onTasksChanged?.call();

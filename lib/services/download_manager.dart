@@ -1,3 +1,4 @@
+import 'token_bucket.dart';
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
@@ -184,6 +185,7 @@ class DownloadManager extends ChangeNotifier {
           segments: segments ?? t.segments,
         ),
         notifyAggregate: true,
+        persist: false,
       );
       if (updated != null) {
         _syncActiveDownloadsToNative();
@@ -319,6 +321,22 @@ class DownloadManager extends ChangeNotifier {
   }
 
   bool _isDisposed = false;
+  final Map<String, DownloadTask> _durableProgress = {};
+
+  DownloadTask _withDurableProgress(DownloadTask task) {
+    final checkpoint = _durableProgress[task.id];
+    if (checkpoint == null || task.status.isCompleted) return task;
+    return task.copyWith(
+      downloadedBytes: checkpoint.downloadedBytes,
+      totalBytes: checkpoint.totalBytes,
+      segments: checkpoint.segments,
+      etag: checkpoint.etag,
+      lastModified: checkpoint.lastModified,
+    );
+  }
+
+  List<DownloadTask> _tasksForDisk() =>
+      _store.tasks.map(_withDurableProgress).toList();
 
   /// Throttled save: max 1 save per second across progress ticks.
   void scheduleThrottledSave() {
@@ -330,7 +348,7 @@ class DownloadManager extends ChangeNotifier {
       _saveThrottleTimer = null;
       _hasPendingSave = false;
       _lastSaveTime = now;
-      _repository.saveTasks(_store.tasks);
+      _repository.saveTasks(_tasksForDisk());
     } else {
       _hasPendingSave = true;
       if (_saveThrottleTimer == null || !_saveThrottleTimer!.isActive) {
@@ -339,7 +357,7 @@ class DownloadManager extends ChangeNotifier {
           if (_hasPendingSave && !_isDisposed) {
             _hasPendingSave = false;
             _lastSaveTime = clock();
-            _repository.saveTasks(_store.tasks);
+            _repository.saveTasks(_tasksForDisk());
           }
         });
       }
@@ -353,7 +371,7 @@ class DownloadManager extends ChangeNotifier {
     _saveThrottleTimer = null;
     _hasPendingSave = false;
     _lastSaveTime = clock();
-    await _repository.saveTasks(_store.tasks);
+    await _repository.saveTasks(_tasksForDisk());
   }
 
   DownloadManager({
@@ -377,9 +395,6 @@ class DownloadManager extends ChangeNotifier {
     _store = TaskStore(
       onTasksChanged: () {
         if (!_isDisposed) notifyListeners();
-      },
-      onTaskPersist: (task) {
-        if (!_isDisposed) _repository.saveTask(task);
       },
       onScheduleSave: (tasks) {
         if (!_isDisposed) scheduleThrottledSave();
@@ -435,6 +450,10 @@ class DownloadManager extends ChangeNotifier {
     }).length;
   }
 
+  late final TokenBucket _bandwidthBucket = TokenBucket(
+    targetBytesPerSec: _speedMode.bytesPerSec,
+  );
+
   SpeedMode get speedMode => _speedMode;
   List<String> get namedQueues => List.unmodifiable(_namedQueues);
   bool get isInitialized => _isInitialized;
@@ -442,9 +461,7 @@ class DownloadManager extends ChangeNotifier {
   /// Changes the global speed mode
   void setSpeedMode(SpeedMode mode) {
     _speedMode = mode;
-    for (final ctx in _activeContexts.values) {
-      ctx.multiDownloader?.tokenBucket?.updateRate(mode.bytesPerSec);
-    }
+    _bandwidthBucket.updateRate(mode.bytesPerSec);
     _invokeNative('setSpeedLimit', {'bytesPerSec': mode.bytesPerSec});
     notifyListeners();
     AnalyticsService.trackSettingChanged(
@@ -508,7 +525,13 @@ class DownloadManager extends ChangeNotifier {
   Future<void> init({bool forceReload = false}) async {
     if (_isInitialized && !forceReload) return;
     final loaded = await _repository.loadTasks();
+    _durableProgress.clear();
     _store.init(loaded);
+    for (final task in loaded) {
+      if (!_namedQueues.contains(task.queueName)) {
+        _namedQueues.add(task.queueName);
+      }
+    }
     _isInitialized = true;
     _startSchedulerTimer();
     _startBudgetTimer();
@@ -518,17 +541,24 @@ class DownloadManager extends ChangeNotifier {
 
   /// Automatically re-queues and resumes tasks that were interrupted (in downloading state when process terminated).
   Future<void> resumeInterruptedTasks() async {
-    final interrupted = tasks
-        .where((t) => t.status == DownloadStatus.downloading)
-        .toList();
+    final interrupted = tasks.where(
+      (task) =>
+          task.status == DownloadStatus.downloading ||
+          (task.status.isPaused && task.pauseReason == 'interrupted'),
+    );
     for (final task in interrupted) {
       _store.update(
         task.id,
-        (t) => t.copyWith(status: DownloadStatus.queued, speedBytesPerSec: 0.0),
+        (t) => t.copyWith(
+          status: DownloadStatus.queued,
+          speedBytesPerSec: 0,
+          clearPauseReason: true,
+        ),
         notifyAggregate: true,
       );
-      await resumeDownload(task.id);
     }
+    await saveImmediate();
+    _processQueue();
   }
 
   void _initNativeBridge() {
@@ -542,6 +572,10 @@ class DownloadManager extends ChangeNotifier {
             // Android 15 dataSync 6-hour timeout event: pause all downloads cleanly
             if (event['event'] == 'onTimeout') {
               pauseAll();
+              return;
+            }
+            if (event['event'] == 'serviceReady') {
+              _syncActiveDownloadsToNative(force: true);
               return;
             }
             if (event['event'] == 'networkChanged') {
@@ -890,8 +924,10 @@ class DownloadManager extends ChangeNotifier {
           totalBytes: analysis.totalBytes > 0
               ? analysis.totalBytes
               : t.totalBytes,
-          etag: analysis.etag ?? t.etag,
-          lastModified: analysis.lastModified ?? t.lastModified,
+          etag: t.downloadedBytes > 0 ? t.etag : analysis.etag,
+          lastModified: t.downloadedBytes > 0
+              ? t.lastModified
+              : analysis.lastModified,
           clearPauseReason: true,
           clearError: true,
           status: DownloadStatus.queued,
@@ -989,6 +1025,7 @@ class DownloadManager extends ChangeNotifier {
       } catch (_) {}
     }
 
+    _durableProgress.remove(taskId);
     _store.update(
       taskId,
       (t) => t.copyWith(
@@ -1183,6 +1220,7 @@ class DownloadManager extends ChangeNotifier {
     );
 
     logEvent(id, 'WARN', 'Download cancelled');
+    _durableProgress.remove(id);
     await saveImmediate();
     AnalyticsService.trackDownloadCancelled();
 
@@ -1207,6 +1245,8 @@ class DownloadManager extends ChangeNotifier {
     }
 
     _store.remove(id);
+    _durableProgress.remove(id);
+    await _repository.deleteTask(id);
     _taskLogs.remove(id);
     _taskSpeedSamples.remove(id);
     _taskStartTimes.remove(id);
@@ -1228,6 +1268,8 @@ class DownloadManager extends ChangeNotifier {
           }
         } catch (_) {}
       }
+      await _repository.deleteTask(task.id);
+      _durableProgress.remove(task.id);
       _taskLogs.remove(task.id);
       _taskSpeedSamples.remove(task.id);
       _taskStartTimes.remove(task.id);
@@ -1396,12 +1438,14 @@ class DownloadManager extends ChangeNotifier {
         .length;
 
     final availableSlots = _settings.maxConcurrent - downloadingCount;
+    if (_isDisposed) return;
     if (availableSlots <= 0) return;
 
     final queuedTasks = tasks
         .where(
           (t) =>
               t.status == DownloadStatus.queued &&
+              !_startingTasks.contains(t.id) &&
               (_activeQueues[t.queueName] ?? true),
         )
         .take(availableSlots)
@@ -1417,6 +1461,7 @@ class DownloadManager extends ChangeNotifier {
       return _clientFactory();
     }
     final client = HttpClient()
+      ..autoUncompress = false
       ..connectionTimeout = NetGetConstants.connectTimeout;
     if (kDebugMode &&
         Platform.environment.containsKey('NETGET_ACCEPT_BAD_CERTS')) {
@@ -1436,9 +1481,10 @@ class DownloadManager extends ChangeNotifier {
       final task = _store.getById(taskId);
       if (task == null || task.status == DownloadStatus.downloading) return;
 
+      _durableProgress.putIfAbsent(taskId, () => task);
       final currentTask = _store.update(
         taskId,
-        (t) => t.copyWith(
+        (t) => _withDurableProgress(t).copyWith(
           status: DownloadStatus.downloading,
           speedBytesPerSec: 0.0,
           clearError: true,
@@ -1485,85 +1531,20 @@ class DownloadManager extends ChangeNotifier {
       final ctx = _ActiveDownloadContext();
       _activeContexts[taskId] = ctx;
 
-      HttpClient? client;
       try {
-        client = _createHttpClient();
-        final file = File(currentTask.savePath);
-        int existingBytes = 0;
-        if (await file.exists()) {
-          existingBytes = await file.length();
-        }
-
-        // Restart / Resume verification:
-        // A file may be preallocated on disk to totalBytes with holes.
-        // NEVER mark completed or assume done solely based on file.length() >= totalBytes.
-        // A task is only completed if its status is already completed, or all segments are verified complete.
-        final areSegmentsVerifiedComplete =
-            currentTask.segments.isNotEmpty &&
-            currentTask.segments.every((s) => s.isFinished && s.isCompleted) &&
-            currentTask.downloadedBytes >= currentTask.totalBytes &&
-            currentTask.totalBytes > 0;
-
-        if (currentTask.status == DownloadStatus.completed ||
-            areSegmentsVerifiedComplete) {
-          _store.update(
-            taskId,
-            (t) => t.copyWith(
-              downloadedBytes: t.totalBytes,
-              status: DownloadStatus.completed,
-              speedBytesPerSec: 0.0,
-              completedAt: t.completedAt ?? DateTime.now(),
-            ),
-            notifyAggregate: true,
-          );
-          logEvent(taskId, 'INFO', 'File already verified complete');
-          _activeContexts.remove(taskId);
-          client.close(force: true);
-          await saveImmediate();
-          _processQueue();
-          return;
-        }
-
-        // If a multi-connection task has preallocated existing bytes on disk but segment metadata
-        // is missing, we cannot know which byte ranges are actual data vs unwritten holes.
-        // Restart cleanly from byte 0 to guarantee file integrity.
-        if (currentTask.connectionCount > 1 &&
-            currentTask.segments.isEmpty &&
-            existingBytes > 0) {
-          logEvent(
-            taskId,
-            'WARN',
-            'Task has preallocated file with missing segment records. Restarting from byte 0.',
-          );
-          try {
-            final raf = await file.open(mode: FileMode.write);
-            await raf.truncate(0);
-            await raf.close();
-          } catch (_) {}
-          existingBytes = 0;
-          _store.update(
-            taskId,
-            (t) => t.copyWith(downloadedBytes: 0, segments: []),
-          );
-        }
-
-        if (existingBytes > 0 &&
-            currentTask.bytesPreservedByResume < existingBytes) {
-          _store.update(
-            taskId,
-            (t) => t.copyWith(bytesPreservedByResume: existingBytes),
-          );
-        }
+        await saveImmediate();
+        if (ctx.isPaused || ctx.isCancelled) return;
 
         final uri = Uri.parse(currentTask.url);
 
         // Unified engine: all downloads route through MultiConnectionDownloader
-        final multiDownloader = MultiConnectionDownloader(
+        late final MultiConnectionDownloader multiDownloader;
+        multiDownloader = MultiConnectionDownloader(
           id: taskId,
           uri: uri,
           savePath: currentTask.savePath,
           connectionCount: currentTask.connectionCount,
-          speedLimitBytesPerSec: _speedMode.bytesPerSec,
+          tokenBucket: _bandwidthBucket,
           etag: currentTask.etag,
           lastModified: currentTask.lastModified,
           expectedFileName: currentTask.fileName,
@@ -1583,11 +1564,24 @@ class DownloadManager extends ChangeNotifier {
               0,
               (sum, s) => sum + s.downloadedBytes,
             );
-            _store.update(
-              taskId,
-              (t) => t.copyWith(segments: segs, downloadedBytes: flushedBytes),
+            final task = _store.getById(taskId);
+            if (task == null || ctx.isCancelled) return;
+            _durableProgress[taskId] = task.copyWith(
+              segments: segs,
+              downloadedBytes: flushedBytes,
+              totalBytes: multiDownloader.totalBytes,
+              etag: multiDownloader.etag,
+              lastModified: multiDownloader.lastModified,
             );
-            scheduleThrottledSave();
+            if (segs.isEmpty) {
+              _store.update(
+                taskId,
+                (t) => t.copyWith(segments: [], downloadedBytes: 0),
+              );
+              await saveImmediate();
+            } else {
+              scheduleThrottledSave();
+            }
           },
           onLog: (lvl, msg) {
             logEvent(taskId, lvl, msg);
@@ -1602,13 +1596,42 @@ class DownloadManager extends ChangeNotifier {
             multiDownloader.isPaused ||
             multiDownloader.isCancelled) {
           _activeContexts.remove(taskId);
-          client.close(force: true);
           return;
         }
 
         final currentDownloading = _store.getById(taskId);
         if (currentDownloading != null &&
             currentDownloading.status == DownloadStatus.downloading) {
+          final expected = currentDownloading.checksumExpected;
+          if (expected != null && expected.isNotEmpty) {
+            final algorithm = currentDownloading.checksumAlgorithm ?? 'sha256';
+            final checksum = await _integrityService.computeChecksum(
+              filePath: currentDownloading.savePath,
+              algorithm: algorithm,
+            );
+            if (ctx.isPaused || ctx.isCancelled) return;
+            if (!IntegrityService.verify(expected, checksum)) {
+              _durableProgress.remove(taskId);
+              _store.update(
+                taskId,
+                (t) => t.copyWith(
+                  status: DownloadStatus.failed,
+                  pauseReason: 'checksumMismatch',
+                  errorMessage: 'Checksum mismatch. Download the file again.',
+                  checksumActual: checksum,
+                  downloadedBytes: 0,
+                  speedBytesPerSec: 0,
+                  segments: [],
+                ),
+                notifyAggregate: true,
+              );
+              await saveImmediate();
+              _activeContexts.remove(taskId);
+              return;
+            }
+            _store.update(taskId, (t) => t.copyWith(checksumActual: checksum));
+          }
+
           String finalSavePath = currentDownloading.savePath;
 
           // If the download was saved to a .part file, finalize it to public location
@@ -1632,12 +1655,8 @@ class DownloadManager extends ChangeNotifier {
                     ? multiDownloader.totalBytes
                     : currentDownloading.downloadedBytes,
               );
-            } catch (e) {
-              logEvent(
-                taskId,
-                'WARN',
-                'Finalization to public directory fallback: $e',
-              );
+            } on FileSystemException {
+              rethrow;
             }
           }
 
@@ -1656,9 +1675,9 @@ class DownloadManager extends ChangeNotifier {
               totalBytes: multiDownloader.totalBytes > 0
                   ? multiDownloader.totalBytes
                   : t.totalBytes,
-              etag: multiDownloader.etag ?? t.etag,
-              lastModified: multiDownloader.lastModified ?? t.lastModified,
-              resumable: multiDownloader.isRangeSupported,
+              etag: multiDownloader.etag,
+              lastModified: multiDownloader.lastModified,
+              resumable: multiDownloader.canResume,
               speedBytesPerSec: 0.0,
               completedAt: DateTime.now(),
               segments: multiDownloader.segments,
@@ -1666,7 +1685,10 @@ class DownloadManager extends ChangeNotifier {
             notifyAggregate: true,
           )!;
           logEvent(taskId, 'INFO', 'Download completed successfully!');
-          unawaited(_verifyTaskIntegrityOnCompletion(completedTask));
+          _durableProgress.remove(taskId);
+          if (expected == null || expected.isEmpty) {
+            unawaited(_verifyTaskIntegrityOnCompletion(completedTask));
+          }
           final durationSec = completedTask.completedAt != null
               ? completedTask.completedAt!
                     .difference(completedTask.createdAt)
@@ -1691,12 +1713,10 @@ class DownloadManager extends ChangeNotifier {
           );
         }
         _activeContexts.remove(taskId);
-        client.close(force: true);
         _processQueue();
         return;
       } catch (e) {
         _activeContexts.remove(taskId);
-        client?.close(force: true);
 
         if (ctx.isPaused || ctx.isCancelled) {
           return;
@@ -1708,7 +1728,8 @@ class DownloadManager extends ChangeNotifier {
             (t) => t.copyWith(
               status: DownloadStatus.paused,
               pauseReason: 'html_instead_of_file',
-              errorMessage: 'ملف HTML بدلاً من الملف الأصلي — تحقق من الرابط',
+              errorMessage:
+                  'The link returned a web page. Open it or update the link.',
               speedBytesPerSec: 0.0,
             ),
             notifyAggregate: true,
@@ -1756,13 +1777,17 @@ class DownloadManager extends ChangeNotifier {
           final workingMirror = await _findWorkingMirror(currentT);
           if (workingMirror != null) {
             final updatedMirrors = List<String>.from(currentT.mirrors)
-              ..remove(workingMirror)
-              ..add(currentT.url);
+              ..remove(workingMirror);
+            _durableProgress.remove(taskId);
             _store.update(
               taskId,
               (t) => t.copyWith(
                 url: workingMirror,
                 mirrors: updatedMirrors,
+                downloadedBytes: 0,
+                segments: [],
+                clearEtag: true,
+                clearLastModified: true,
                 status: DownloadStatus.queued,
                 clearError: true,
                 clearPauseReason: true,
@@ -1845,6 +1870,7 @@ class DownloadManager extends ChangeNotifier {
       }
     } finally {
       _startingTasks.remove(taskId);
+      _processQueue();
     }
   }
 
@@ -1916,6 +1942,7 @@ class DownloadManager extends ChangeNotifier {
         }
       }
 
+      if (expected == null || expected.isEmpty) return;
       final actual = await _integrityService.computeChecksum(
         filePath: task.savePath,
         algorithm: alg,
@@ -1926,22 +1953,21 @@ class DownloadManager extends ChangeNotifier {
         (t) => t.copyWith(checksumActual: actual, checksumAlgorithm: alg),
       );
 
-      if (expected != null && expected.isNotEmpty) {
-        if (IntegrityService.verify(expected, actual)) {
-          logEvent(
-            task.id,
-            'INFO',
-            'Checksum verified successfully ($alg: $actual)',
+      if (!IntegrityService.verify(expected, actual)) {
+        logEvent(task.id, 'WARN', 'Published checksum does not match the file');
+        _store.update(task.id, (t) {
+          if (t.status != DownloadStatus.completed ||
+              t.savePath != task.savePath) {
+            return t;
+          }
+          return t.copyWith(
+            status: DownloadStatus.failed,
+            pauseReason: 'checksumMismatch',
+            errorMessage: 'Checksum mismatch. Download the file again.',
+            downloadedBytes: 0,
+            segments: [],
           );
-        } else {
-          logEvent(
-            task.id,
-            'WARN',
-            'Checksum mismatch! Expected: $expected, Actual: $actual',
-          );
-        }
-      } else {
-        logEvent(task.id, 'INFO', 'Calculated checksum ($alg): $actual');
+        }, notifyAggregate: true);
       }
       await saveImmediate();
     } catch (e) {

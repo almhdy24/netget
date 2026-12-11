@@ -125,34 +125,35 @@ void main() {
       expect(find.text('50%'), findsOneWidget);
     });
 
-    testWidgets('ThreadEmptyState displays Arabic slogan and responds to tap', (
-      tester,
-    ) async {
-      bool tapped = false;
+    testWidgets(
+      'ThreadEmptyState displays Arabic empty state and responds to tap',
+      (tester) async {
+        bool tapped = false;
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Directionality(
-            textDirection: TextDirection.rtl,
-            child: Scaffold(
-              body: ThreadEmptyState(
-                onAddPressed: () {
-                  tapped = true;
-                },
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Directionality(
+              textDirection: TextDirection.rtl,
+              child: Scaffold(
+                body: ThreadEmptyState(
+                  onAddPressed: () {
+                    tapped = true;
+                  },
+                ),
               ),
             ),
           ),
-        ),
-      );
+        );
 
-      expect(find.text('ما بنبدأ من الصفر'), findsOneWidget);
-      expect(find.text('إضافة تحميل جديد'), findsOneWidget);
+        expect(find.text('لا توجد تنزيلات بعد'), findsOneWidget);
+        expect(find.text('إضافة رابط'), findsOneWidget);
 
-      await tester.tap(find.text('إضافة تحميل جديد'));
-      await tester.pump();
+        await tester.tap(find.text('إضافة رابط'));
+        await tester.pump();
 
-      expect(tapped, isTrue);
-    });
+        expect(tapped, isTrue);
+      },
+    );
 
     test('ThreadTokens returns consistent thread colors', () {
       final c0 = ThreadTokens.threadColor(0);

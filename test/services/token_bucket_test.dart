@@ -28,4 +28,10 @@ void main() {
     expect(sw.elapsedMilliseconds, greaterThanOrEqualTo(400));
     expect(sw.elapsedMilliseconds, lessThan(800));
   });
+  test('Concurrent workers spend one shared bandwidth allowance', () async {
+    final bucket = TokenBucket(targetBytesPerSec: 100 * 1024);
+    final stopwatch = Stopwatch()..start();
+    await Future.wait(List.generate(4, (_) => bucket.consume(25 * 1024)));
+    expect(stopwatch.elapsedMilliseconds, greaterThanOrEqualTo(900));
+  });
 }

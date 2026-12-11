@@ -1,3 +1,4 @@
+import '../../l10n/strings.dart';
 import 'package:flutter/material.dart';
 import '../../services/download_manager.dart';
 
@@ -5,6 +6,7 @@ Future<void> showQueueSchedulerDialog(
   BuildContext context,
   DownloadManager manager,
 ) async {
+  final strings = context.strings;
   var selectedQueue = manager.namedQueues.first;
   var schedule = manager.getQueueSchedule(selectedQueue);
   var startHour = schedule?.startHour ?? 2;
@@ -17,11 +19,18 @@ Future<void> showQueueSchedulerDialog(
     context: context,
     builder: (dialogCtx) => StatefulBuilder(
       builder: (ctx, setDialogState) => AlertDialog(
-        title: const Row(
+        scrollable: true,
+        title: Row(
           children: [
-            Icon(Icons.schedule, size: 20),
-            SizedBox(width: 8),
-            Text('Queue Scheduler'),
+            Image.asset(
+              'assets/branding/queue.png',
+              width: 20,
+              height: 20,
+              color: Theme.of(ctx).colorScheme.primary,
+              excludeFromSemantics: true,
+            ),
+            const SizedBox(width: 8),
+            Flexible(child: Text(strings.queueScheduler)),
           ],
         ),
         content: Column(
@@ -30,7 +39,7 @@ Future<void> showQueueSchedulerDialog(
           children: [
             DropdownButtonFormField<String>(
               initialValue: selectedQueue,
-              decoration: const InputDecoration(labelText: 'Named Queue'),
+              decoration: InputDecoration(labelText: strings.queueName),
               items: manager.namedQueues
                   .map((q) => DropdownMenuItem(value: q, child: Text(q)))
                   .toList(),
@@ -51,9 +60,9 @@ Future<void> showQueueSchedulerDialog(
             const SizedBox(height: 12),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text(
-                'Enable Auto Schedule',
-                style: TextStyle(fontSize: 13),
+              title: Text(
+                strings.scheduleEnabled,
+                style: const TextStyle(fontSize: 13),
               ),
               value: isEnabled,
               onChanged: (val) => setDialogState(() => isEnabled = val),
@@ -65,7 +74,10 @@ Future<void> showQueueSchedulerDialog(
                 Icons.play_arrow_outlined,
                 color: Color(0xFF15803D),
               ),
-              title: const Text('Start Time', style: TextStyle(fontSize: 13)),
+              title: Text(
+                strings.startTime,
+                style: const TextStyle(fontSize: 13),
+              ),
               trailing: TextButton(
                 child: Text(
                   '${startHour.toString().padLeft(2, '0')}:${startMinute.toString().padLeft(2, '0')}',
@@ -93,7 +105,10 @@ Future<void> showQueueSchedulerDialog(
                 Icons.stop_outlined,
                 color: Color(0xFFDC2626),
               ),
-              title: const Text('Stop Time', style: TextStyle(fontSize: 13)),
+              title: Text(
+                strings.stopTime,
+                style: const TextStyle(fontSize: 13),
+              ),
               trailing: TextButton(
                 child: Text(
                   '${stopHour.toString().padLeft(2, '0')}:${stopMinute.toString().padLeft(2, '0')}',
@@ -117,7 +132,7 @@ Future<void> showQueueSchedulerDialog(
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogCtx).pop(),
-            child: const Text('Cancel'),
+            child: Text(strings.cancel),
           ),
           FilledButton(
             onPressed: () {
@@ -140,7 +155,7 @@ Future<void> showQueueSchedulerDialog(
                 );
               }
             },
-            child: const Text('Save Schedule'),
+            child: Text(strings.save),
           ),
         ],
       ),

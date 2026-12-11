@@ -52,3 +52,5 @@ key.properties
 env/*.json
 !env/*.example.json
 
+
+/release-artifacts/

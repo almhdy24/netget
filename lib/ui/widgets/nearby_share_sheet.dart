@@ -100,7 +100,7 @@ class _NearbyShareSheetState extends State<NearbyShareSheet> {
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
       decoration: BoxDecoration(
         color: theme.colorScheme.surface,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
       ),
       child: SafeArea(
         top: false,
@@ -162,7 +162,7 @@ class _NearbyShareSheetState extends State<NearbyShareSheet> {
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     color: theme.colorScheme.error.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(4),
                   ),
                   child: Text(
                     'Error starting local share: $_error',
@@ -175,7 +175,7 @@ class _NearbyShareSheetState extends State<NearbyShareSheet> {
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     color: Colors.white,
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(4),
                     border: Border.all(color: theme.colorScheme.outlineVariant),
                     boxShadow: [
                       BoxShadow(
@@ -212,7 +212,7 @@ class _NearbyShareSheetState extends State<NearbyShareSheet> {
                     color: theme.colorScheme.surfaceContainerHighest.withValues(
                       alpha: 0.5,
                     ),
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(4),
                     border: Border.all(color: theme.colorScheme.outlineVariant),
                   ),
                   child: Row(
@@ -255,7 +255,7 @@ class _NearbyShareSheetState extends State<NearbyShareSheet> {
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     color: theme.colorScheme.primary.withValues(alpha: 0.07),
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(4),
                     border: Border.all(
                       color: theme.colorScheme.primary.withValues(alpha: 0.2),
                     ),
@@ -307,7 +307,7 @@ class _NearbyShareSheetState extends State<NearbyShareSheet> {
                       decoration: BoxDecoration(
                         color: theme.colorScheme.surfaceContainerHighest
                             .withValues(alpha: 0.3),
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(4),
                       ),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceAround,

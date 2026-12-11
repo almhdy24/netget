@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 /// Screen explaining OEM battery optimization and providing direct deep links.
-/// Tagline: «ما بنبدأ من الصفر» — ensures downloads stay alive on aggressive OEM killers.
 class KeepAliveScreen extends StatefulWidget {
   const KeepAliveScreen({super.key});
 
@@ -96,241 +95,142 @@ class _KeepAliveScreenState extends State<KeepAliveScreen> {
     return _manufacturer.isNotEmpty ? _manufacturer.toUpperCase() : 'Android';
   }
 
-  List<String> _getOemInstructions() {
+  List<String> _getOemInstructions(bool arabic) {
     final mfr = _manufacturer.isNotEmpty ? _manufacturer : _brand;
     if (mfr.contains('tecno') ||
         mfr.contains('infinix') ||
         mfr.contains('itel') ||
         mfr.contains('transsion')) {
-      return const [
-        'افتح تطبيق إدارة الهاتف (Phone Master).',
-        'اختر "إدارة التشغيل التلقائي" (Auto-start) وفعل NetGet.',
-        'في "حماية البطارية"، اختر السماح للتشغيل في الخلفية بلا قيود.',
-      ];
+      return arabic
+          ? const [
+              'افتح تطبيق إدارة الهاتف (Phone Master).',
+              'اختر "إدارة التشغيل التلقائي" (Auto-start) وفعل NetGet.',
+              'في "حماية البطارية"، اختر السماح للتشغيل في الخلفية بلا قيود.',
+            ]
+          : const [
+              'Open Phone Master.',
+              'In Auto-start management, allow NetGet to start automatically.',
+              'In battery protection, allow NetGet to run in the background.',
+            ];
     }
     if (mfr.contains('xiaomi') ||
         mfr.contains('redmi') ||
         mfr.contains('poco')) {
-      return const [
-        'افتح تطبيق "الحماية" (Security) > الأذونات > التشغيل التلقائي (Autostart) وفعل NetGet.',
-        'في توفير البطارية (Battery Saver)، اختر "لا توجد قيود" (No restrictions).',
-      ];
+      return arabic
+          ? const [
+              'افتح تطبيق "الحماية" (Security) > الأذونات > التشغيل التلقائي (Autostart) وفعل NetGet.',
+              'في توفير البطارية (Battery Saver)، اختر "لا توجد قيود" (No restrictions).',
+            ]
+          : const [
+              'Open Security, then Permissions, then Autostart. Enable NetGet.',
+              'In Battery Saver, choose No restrictions for NetGet.',
+            ];
     }
     if (mfr.contains('samsung')) {
-      return const [
-        'من إعدادات البطارية > حد الاستخدام في الخلفية.',
-        'أضف NetGet إلى قائمة "التطبيقات التي لا يتم وضعها في السكون أبدًا" (Never sleeping apps).',
-      ];
+      return arabic
+          ? const [
+              'من إعدادات البطارية > حد الاستخدام في الخلفية.',
+              'أضف NetGet إلى قائمة "التطبيقات التي لا يتم وضعها في السكون أبدًا" (Never sleeping apps).',
+            ]
+          : const [
+              'In Battery settings, open Background usage limits.',
+              'Add NetGet to Never sleeping apps.',
+            ];
     }
     if (mfr.contains('huawei') || mfr.contains('honor')) {
-      return const [
-        'افتح إدارة الهاتف (Optimizer) > بدء تشغيل التطبيقات (App Launch).',
-        'عطّل الإدارة التلقائية لـ NetGet، وفعّل "التشغيل في الخلفية".',
-      ];
+      return arabic
+          ? const [
+              'افتح إدارة الهاتف (Optimizer) > بدء تشغيل التطبيقات (App Launch).',
+              'عطّل الإدارة التلقائية لـ NetGet، وفعّل "التشغيل في الخلفية".',
+            ]
+          : const [
+              'Open Optimizer, then App Launch.',
+              'Turn off automatic management for NetGet and allow it to run in the background.',
+            ];
     }
-    return const [
-      'عطّل تحسين استهلاك البطارية لـ NetGet من القائمة أدناه.',
-      'اسمح للتطبيق بالعمل في الخلفية لإكمال التحميلات حتى عند إغلاق الشاشة.',
-    ];
+    return arabic
+        ? const [
+            'عطّل تحسين استهلاك البطارية لـ NetGet من القائمة أدناه.',
+            'اسمح للتطبيق بالعمل في الخلفية لإكمال التحميلات حتى عند إغلاق الشاشة.',
+          ]
+        : const [
+            "Open NetGet's battery settings below.",
+            'Allow background activity if downloads stop when you lock the screen.',
+          ];
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final oemName = _getOemDisplayName();
-    final instructions = _getOemInstructions();
+    final arabic = Directionality.of(context) == TextDirection.rtl;
+    final device = [
+      _getOemDisplayName(),
+      if (_model.isNotEmpty) _model,
+    ].join(' ');
+    final instructions = _getOemInstructions(arabic);
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('إبقاء التحميلات نشطة'),
-        centerTitle: true,
+        title: Text(arabic ? 'التنزيل في الخلفية' : 'Background downloads'),
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : ListView(
-              padding: const EdgeInsets.all(20),
-              children: [
-                // Header Banner
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.primary.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: theme.colorScheme.primary.withValues(alpha: 0.3),
-                    ),
+          : SafeArea(
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  Text(device, style: theme.textTheme.titleMedium),
+                  const SizedBox(height: 4),
+                  Text(
+                    _isBatteryOptimizationIgnored
+                        ? (arabic
+                              ? 'تحسين البطارية متوقف لـ NetGet'
+                              : 'Battery optimization is off for NetGet')
+                        : (arabic
+                              ? 'تحسين البطارية مفعّل لـ NetGet'
+                              : 'Battery optimization is on for NetGet'),
+                    style: theme.textTheme.bodyMedium,
                   ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.bolt,
-                        size: 36,
-                        color: theme.colorScheme.primary,
+                  if (!_isBatteryOptimizationIgnored) ...[
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      onPressed: _requestIgnoreBatteryOptimizations,
+                      child: Text(
+                        arabic
+                            ? 'تعديل تحسين البطارية'
+                            : 'Change battery optimization',
                       ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '«ما بنبدأ من الصفر»',
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.bold,
-                                color: theme.colorScheme.primary,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'بعض الهواتف توقف التحميلات فجأة لتوفير البطارية. خطوات بسيطة تضمن استمرار التحميل بأمان.',
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  const Divider(),
+                  const SizedBox(height: 16),
+                  Text(
+                    arabic ? 'إعدادات هذا الجهاز' : 'Settings for this device',
+                    style: theme.textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 12),
+                  for (final (index, instruction) in instructions.indexed)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('${index + 1}.'),
+                          const SizedBox(width: 8),
+                          Expanded(child: Text(instruction)),
+                        ],
                       ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 24),
-
-                // Device and Status Card
-                Card(
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    side: BorderSide(
-                      color: theme.dividerColor.withValues(alpha: 0.2),
+                    ),
+                  const SizedBox(height: 12),
+                  OutlinedButton(
+                    onPressed: _openOemBatterySettings,
+                    child: Text(
+                      arabic ? 'فتح إعدادات الجهاز' : 'Open device settings',
                     ),
                   ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              'الجهاز: $oemName $_model',
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: _isBatteryOptimizationIgnored
-                                    ? Colors.green.withValues(alpha: 0.15)
-                                    : Colors.orange.withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(16),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    _isBatteryOptimizationIgnored
-                                        ? Icons.check_circle
-                                        : Icons.warning_amber,
-                                    size: 16,
-                                    color: _isBatteryOptimizationIgnored
-                                        ? Colors.green
-                                        : Colors.orange,
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    _isBatteryOptimizationIgnored
-                                        ? 'محمي'
-                                        : 'غير محمي',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.bold,
-                                      color: _isBatteryOptimizationIgnored
-                                          ? Colors.green
-                                          : Colors.orange,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 16),
-                        FilledButton.icon(
-                          onPressed: _requestIgnoreBatteryOptimizations,
-                          icon: const Icon(Icons.battery_charging_full),
-                          label: Text(
-                            _isBatteryOptimizationIgnored
-                                ? 'تحسين البطارية معطّل بالفعل (ممتاز)'
-                                : 'تعطيل تحسين البطارية لـ NetGet',
-                          ),
-                          style: FilledButton.styleFrom(
-                            minimumSize: const Size.fromHeight(44),
-                            backgroundColor: _isBatteryOptimizationIgnored
-                                ? Colors.green[700]
-                                : null,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 24),
-
-                // OEM Instructions Section
-                Text(
-                  'خطوات حماية إضافية لـ $oemName:',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                ...instructions.asMap().entries.map((entry) {
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        CircleAvatar(
-                          radius: 12,
-                          backgroundColor: theme.colorScheme.primary.withValues(
-                            alpha: 0.15,
-                          ),
-                          child: Text(
-                            '${entry.key + 1}',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                              color: theme.colorScheme.primary,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            entry.value,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              height: 1.4,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                }),
-                const SizedBox(height: 16),
-                OutlinedButton.icon(
-                  onPressed: _openOemBatterySettings,
-                  icon: const Icon(Icons.settings_suggest_outlined),
-                  label: Text('فتح إعدادات الجهاز ($oemName)'),
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size.fromHeight(44),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
     );
   }

@@ -31,7 +31,7 @@ android {
     defaultConfig {
         applicationId = "com.elmahdi.netget"
         minSdk = flutter.minSdkVersion
-        targetSdk = flutter.targetSdkVersion
+        targetSdk = 36
         versionCode = flutter.versionCode
         versionName = flutter.versionName
 

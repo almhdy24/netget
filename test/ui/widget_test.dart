@@ -133,7 +133,13 @@ void main() {
     // Verify task is displayed
     expect(find.byType(DownloadCard), findsOneWidget);
     expect(find.text('big_file.zip'), findsOneWidget);
-    expect(find.text('Complete'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(DownloadCard),
+        matching: find.text('Completed'),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets(

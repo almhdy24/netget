@@ -62,6 +62,7 @@ class MainActivity : FlutterActivity() {
                     eventSink?.success(updateMap)
                 }
             }
+            eventSink?.success(mapOf("event" to "serviceReady"))
         }
 
         override fun onServiceDisconnected(arg0: ComponentName) {
@@ -109,12 +110,6 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, METHOD_CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
                 "startDownload", "pauseDownload", "resumeDownload", "cancelDownload" -> {
-                    result.success(true)
-                }
-                "setAutoResumeOnBoot" -> {
-                    val enabled = call.argument<Boolean>("enabled") ?: false
-                    val prefs = getSharedPreferences("netget_settings", Context.MODE_PRIVATE)
-                    prefs.edit().putBoolean("auto_resume_on_boot", enabled).apply()
                     result.success(true)
                 }
                 "setSpeedLimit" -> {
@@ -334,9 +329,8 @@ class MainActivity : FlutterActivity() {
                 "requestIgnoreBatteryOptimizations" -> {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                         try {
-                            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                                 data = Uri.parse("package:$packageName")
-                                flags = Intent.FLAG_ACTIVITY_NEW_TASK
                             }
                             startActivity(intent)
                             result.success(true)

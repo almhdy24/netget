@@ -135,7 +135,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                   title: isArabic ? 'نسبة النجاح' : 'Success Rate',
                   value: '$successRate%',
                   icon: Icons.verified_rounded,
-                  color: NetGetTheme.brandGreen,
+                  color: theme.statusColors.completed,
                 ),
               ),
             ],
@@ -151,7 +151,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                       : 'Completed Downloads',
                   value: '${completedTasks.length} / $totalTasks',
                   icon: Icons.check_circle_outline_rounded,
-                  color: NetGetTheme.brandCyan,
+                  color: theme.colorScheme.primary,
                 ),
               ),
               const SizedBox(width: 12),
@@ -170,10 +170,10 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
           ),
           const SizedBox(height: 14),
 
-          // Honest Insights Card: "ما بنبدأ من الصفر — وفرنا لك"
+          // Transfer recovery
           Card(
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(4),
               side: BorderSide(
                 color: theme.colorScheme.primary.withValues(alpha: 0.35),
                 width: 1.2,
@@ -194,9 +194,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                       ),
                       const SizedBox(width: 8),
                       Text(
-                        isArabic
-                            ? 'رؤى الصمود — ما بنبدأ من الصفر'
-                            : 'Resilience Insights — Never Start from Zero',
+                        isArabic ? 'استئناف التنزيلات' : 'Download recovery',
                         style: theme.textTheme.titleSmall?.copyWith(
                           fontWeight: FontWeight.bold,
                           color: theme.colorScheme.primary,
@@ -214,7 +212,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                           value: NetGetUtils.formatBytes(totalPreservedBytes),
                           subtitle: isArabic
                               ? 'بيانات تم إنقاذها'
-                              : 'Saved from start',
+                              : 'Bytes kept on resume',
                           icon: Icons.savings_outlined,
                         ),
                       ),
@@ -263,7 +261,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
           // 7-Day Activity Chart Card
           Card(
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(4),
               side: BorderSide(
                 color: isDark
                     ? const Color(0xFF2E333B)
@@ -328,8 +326,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                                     ),
                                   ),
                                 const SizedBox(height: 4),
-                                AnimatedContainer(
-                                  duration: const Duration(milliseconds: 300),
+                                Container(
                                   height: (fraction * 70).clamp(4.0, 70.0),
                                   decoration: BoxDecoration(
                                     color: isToday
@@ -370,7 +367,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
           // File Type Breakdown Card
           Card(
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(4),
               side: BorderSide(
                 color: isDark
                     ? const Color(0xFF2E333B)
@@ -490,7 +487,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF1B1E23) : Colors.white,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(4),
         border: Border.all(
           color: isDark ? const Color(0xFF2E333B) : const Color(0xFFE2E6EC),
         ),

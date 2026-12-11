@@ -114,18 +114,29 @@ jobs:
           fi
 
       - name: Build Release APKs & App Bundle
+        env:
+          ALMHDY_PROJECT_KEY: ${{ secrets.ALMHDY_PROJECT_KEY }}
         run: |
-          echo "Building split-per-abi release APKs..."
-          flutter build apk --release --split-per-abi
-          echo "Building universal release APK..."
-          flutter build apk --release
-          echo "Building release Android App Bundle (AAB)..."
-          flutter build appbundle --release
+          BUILD_ARGS=(--release --no-pub)
+          if [ -n "$ALMHDY_PROJECT_KEY" ]; then
+            BUILD_ARGS+=("--dart-define=ALMHDY_PROJECT_KEY=$ALMHDY_PROJECT_KEY")
+          fi
+          flutter build apk "${BUILD_ARGS[@]}" --split-per-abi
+          flutter build apk "${BUILD_ARGS[@]}"
+          flutter build appbundle "${BUILD_ARGS[@]}"
 
       - name: Prepare Release Assets
+        env:
+          REQUESTED_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          RAW_TAG="${{ inputs.tag || github.ref_name }}"
+          RAW_TAG="$REQUESTED_TAG"
           TAG="${RAW_TAG#refs/tags/}"
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]] || exit 1
+          NAME=$(sed -n 's/^version: \([^+]*\).*/\1/p' pubspec.yaml)
+          if [[ "$TAG" != "v$NAME" && "${{ inputs.dry_run }}" != "true" ]]; then
+            echo "::error::Tag does not match pubspec versionName"
+            exit 1
+          fi
           echo "TAG=$TAG" >> "$GITHUB_ENV"
           mkdir -p dist
 
@@ -153,56 +164,37 @@ jobs:
           cd ..
           ls -la dist/
 
-      - name: Verify Artifact Signatures & Guard Against Debug Key
+      - name: Verify Artifact Signatures & Packaging
         env:
           IS_DRY_RUN: ${{ inputs.dry_run == true }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
-          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
-          echo "Using apksigner: $APKSIGNER" # verify flags
-
-          FOUND_DEBUG_CERT="false"
-
-          for apk in dist/*.apk; do
-            [ -e "$apk" ] || continue
-            echo "--------------------------------------------------------"
-            echo "Verifying APK signature: $apk"
-            # apksigner verify --print-certs outputs DN and SHA-256 digest
-            CERT_INFO=$("$APKSIGNER" verify --print-certs "$apk" 2>&1 || true)
-            echo "$CERT_INFO"
-            CERT_SHA256=$(echo "$CERT_INFO" | grep -i "SHA-256 digest" | head -n 1 | awk '{print $NF}')
-            echo "APK Cert SHA-256: $CERT_SHA256"
-
-            if echo "$CERT_INFO" | grep -i "Android Debug" >/dev/null; then
-              echo "::warning file=$apk::APK is signed with Android Debug certificate!"
-              FOUND_DEBUG_CERT="true"
-            fi
-          done
-
-          for aab in dist/*.aab; do
-            [ -e "$aab" ] || continue
-            echo "--------------------------------------------------------"
-            echo "Verifying AAB signature: $aab"
-            # keytool -printcert -jarfile prints certificate chain and SHA-256 fingerprint for zip/aab
-            AAB_CERT_INFO=$(keytool -printcert -jarfile "$aab" 2>&1 || true) # verify flags
-            echo "$AAB_CERT_INFO"
-            AAB_SHA256=$(echo "$AAB_CERT_INFO" | grep -i "SHA256:" | head -n 1 | awk '{print $NF}')
-            echo "AAB Cert SHA-256: $AAB_SHA256"
-
-            if echo "$AAB_CERT_INFO" | grep -i "Android Debug" >/dev/null; then
-              echo "::warning file=$aab::AAB is signed with Android Debug certificate!"
-              FOUND_DEBUG_CERT="true"
-            fi
-          done
-
-          if [ "$FOUND_DEBUG_CERT" = "true" ]; then
-            echo "IS_DEBUG_SIGNED=true" >> "$GITHUB_ENV"
-            if [ "$IS_DRY_RUN" != "true" ]; then
-              echo "::error::Artifact signer subject contains 'Android Debug'! Non-dry-run release rejected."
-              exit 1
-            else
-              echo "Dry run mode: Debug-signed artifacts permitted but clearly labelled in artifact name."
-            fi
+          BUILD_TOOLS=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
+          VERSION=$(awk '/^version:/ { print $2 }' pubspec.yaml)
+          test -s "dist/NetGet-$TAG-universal.apk"
+          test -s "dist/NetGet-$TAG.aab"
+          if [ "${IS_DEBUG_SIGNED:-false}" != true ]; then
+            EXPECTED_CERT=$(keytool -exportcert -keystore android/app/upload-keystore.jks \
+              -alias "$KEY_ALIAS" -storepass:env KEYSTORE_PASSWORD | sha256sum | cut -d' ' -f1)
           fi
+          for apk in dist/*.apk; do
+            CERT=$("$BUILD_TOOLS/apksigner" verify --print-certs "$apk")
+            if [ "${IS_DEBUG_SIGNED:-false}" != true ]; then
+              grep -Fq "certificate SHA-256 digest: $EXPECTED_CERT" <<<"$CERT"
+            fi
+            "$BUILD_TOOLS/zipalign" -c -P 16 4 "$apk"
+            BADGING=$("$BUILD_TOOLS/aapt2" dump badging "$apk")
+            grep -Fq "package: name='com.elmahdi.netget' versionCode='${VERSION#*+}' versionName='${VERSION%+*}'" <<<"$BADGING"
+            grep -Fxq "targetSdkVersion:'36'" <<<"$BADGING"
+          done
+          for aab in dist/*.aab; do
+            jarsigner -verify "$aab" | grep -F 'jar verified.'
+            if [ "${IS_DEBUG_SIGNED:-false}" != true ]; then
+              CERT=$(keytool -printcert -rfc -jarfile "$aab" | openssl x509 -outform DER | sha256sum | cut -d' ' -f1)
+              test "$CERT" = "$EXPECTED_CERT"
+            fi
+          done
 
       - name: Verify 16 KB Page Alignment of Native Libraries
         run: bash tool/check_16kb_page_alignment.sh

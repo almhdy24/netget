@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/constants.dart';
+import '../../l10n/strings.dart';
 import '../../services/download_manager.dart';
 
 /// Classic utilitarian toolbar (IDM / FDM style) with standard download actions:
@@ -27,14 +28,21 @@ class DesktopToolbar extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: manager,
+    builder: (context, _) => _buildToolbar(context),
+  );
+
+  Widget _buildToolbar(BuildContext context) {
+    final strings = context.strings;
+    final narrow = MediaQuery.sizeOf(context).width < 768;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final hasActive = manager.activeTasks.isNotEmpty;
     final hasPaused = manager.pausedTasks.isNotEmpty;
 
     return Container(
-      height: 42,
+      height: 56,
       padding: const EdgeInsetsDirectional.symmetric(horizontal: 8),
       decoration: BoxDecoration(
         color: colorScheme.surface,
@@ -44,19 +52,27 @@ class DesktopToolbar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          // Add Download
-          _ToolbarButton(
-            icon: Icons.add,
-            tooltip: 'Add URL (Ctrl+N)',
-            label: 'Add URL',
-            onPressed: onAddLink,
-          ),
-          if (onBatchAdd != null) ...[
+          if (!isSelectionMode)
+            Flexible(
+              flex: 3,
+              child: FilledButton(
+                onPressed: onAddLink,
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                ),
+                child: Text(
+                  strings.addUrl,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+          if (!narrow && onBatchAdd != null) ...[
             const SizedBox(width: 4),
             _ToolbarButton(
               icon: Icons.playlist_add_rounded,
-              tooltip: 'Batch Add (إضافة دفعة)',
-              label: 'Batch',
+              tooltip: strings.batchAdd,
+              label: strings.batchAdd,
               onPressed: onBatchAdd,
             ),
           ],
@@ -67,8 +83,8 @@ class DesktopToolbar extends StatelessWidget {
           // Resume All
           _ToolbarButton(
             icon: Icons.play_arrow,
-            tooltip: 'Resume all',
-            label: 'Resume all',
+            tooltip: strings.resumeAll,
+            label: strings.resumeAll,
             enabled: hasPaused,
             onPressed: hasPaused ? () => manager.resumeAll() : null,
           ),
@@ -76,44 +92,75 @@ class DesktopToolbar extends StatelessWidget {
           // Pause All
           _ToolbarButton(
             icon: Icons.pause,
-            tooltip: 'Pause all',
-            label: 'Pause all',
+            tooltip: strings.pauseAll,
+            label: strings.pauseAll,
             enabled: hasActive,
             onPressed: hasActive ? () => manager.pauseAll() : null,
           ),
 
           // Delete
-          if (isSelectionMode && onDeleteSelected != null) ...[
+          if (!narrow && isSelectionMode && onDeleteSelected != null) ...[
             _ToolbarButton(
               icon: Icons.delete_outline,
-              tooltip: 'Delete selected',
-              label: 'Delete',
+              tooltip: strings.deleteSelected,
+              label: strings.delete,
               iconColor: colorScheme.error,
               onPressed: onDeleteSelected,
             ),
           ],
 
-          const Spacer(),
+          if (!narrow || isSelectionMode) const Spacer(),
 
-          // Toggle dense / normal list view
-          IconButton(
-            visualDensity: VisualDensity.compact,
-            icon: Icon(
-              isDense ? Icons.view_agenda_outlined : Icons.table_rows_outlined,
-              size: 18,
+          if (narrow)
+            PopupMenuButton<VoidCallback>(
+              tooltip: strings.moreActions,
+              icon: const Icon(Icons.tune),
+              onSelected: (action) => action(),
+              itemBuilder: (_) => [
+                if (onBatchAdd != null)
+                  PopupMenuItem(
+                    value: onBatchAdd,
+                    child: Text(strings.batchAdd),
+                  ),
+                PopupMenuItem(
+                  value: onToggleDense,
+                  child: Text(isDense ? strings.cardView : strings.tableView),
+                ),
+                for (final mode in SpeedMode.values)
+                  CheckedPopupMenuItem(
+                    checked: manager.speedMode == mode,
+                    value: () => manager.setSpeedMode(mode),
+                    child: Text(
+                      mode == SpeedMode.unlimited
+                          ? strings.unlimited
+                          : mode.label,
+                    ),
+                  ),
+              ],
+            )
+          else ...[
+            // Toggle dense / normal list view
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              icon: Icon(
+                isDense
+                    ? Icons.view_agenda_outlined
+                    : Icons.table_rows_outlined,
+                size: 18,
+              ),
+              tooltip: isDense ? strings.cardView : strings.tableView,
+              onPressed: onToggleDense,
             ),
-            tooltip: isDense ? 'Card view' : 'Table view',
-            onPressed: onToggleDense,
-          ),
 
-          // Speed limit mode dropdown
-          _buildSpeedModeMenu(context),
+            // Speed limit mode dropdown
+            _buildSpeedModeMenu(context),
+          ],
 
           // Settings
           IconButton(
             visualDensity: VisualDensity.compact,
             icon: const Icon(Icons.settings_outlined, size: 18),
-            tooltip: 'Settings',
+            tooltip: strings.settings,
             onPressed: onOpenSettings,
           ),
         ],
@@ -123,7 +170,7 @@ class DesktopToolbar extends StatelessWidget {
 
   Widget _buildSpeedModeMenu(BuildContext context) {
     return PopupMenuButton<SpeedMode>(
-      tooltip: 'Speed limiter',
+      tooltip: context.strings.speedLimiter,
       initialValue: manager.speedMode,
       icon: const Icon(Icons.speed_outlined, size: 18),
       onSelected: (mode) => manager.setSpeedMode(mode),
@@ -160,7 +207,7 @@ class _ToolbarButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final isDesktop = MediaQuery.sizeOf(context).width >= 600;
+    final isDesktop = MediaQuery.sizeOf(context).width >= 980;
 
     final color = enabled
         ? (iconColor ?? colorScheme.onSurface)
@@ -187,12 +234,11 @@ class _ToolbarButton extends StatelessWidget {
     }
 
     return IconButton(
-      visualDensity: VisualDensity.compact,
-      icon: Icon(icon, size: 18, color: color),
+      icon: Icon(icon, size: 20, color: color),
       tooltip: tooltip,
       onPressed: enabled ? onPressed : null,
       padding: EdgeInsets.zero,
-      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
     );
   }
 }

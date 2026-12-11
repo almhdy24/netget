@@ -113,7 +113,7 @@ abstract class AppLocalizations {
   /// No description provided for @appSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Fast & Reliable File Transfers'**
+  /// **'Download manager'**
   String get appSubtitle;
 
   /// No description provided for @addUrl.
@@ -239,7 +239,7 @@ abstract class AppLocalizations {
   /// No description provided for @settings.
   ///
   /// In en, this message translates to:
-  /// **'Preferences'**
+  /// **'Settings'**
   String get settings;
 
   /// No description provided for @theme.
@@ -377,7 +377,7 @@ abstract class AppLocalizations {
   /// No description provided for @noDownloadsDesc.
   ///
   /// In en, this message translates to:
-  /// **'Add a new download URL using the toolbar above.'**
+  /// **'Add a file link to start a download.'**
   String get noDownloadsDesc;
 
   /// No description provided for @pasteFromClipboard.
@@ -505,6 +505,252 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Eastern Arabic Digits (١، ٢، ٣)'**
   String get easternDigits;
+
+  /// No description provided for @queueEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No downloads yet'**
+  String get queueEmpty;
+
+  /// No description provided for @noMatches.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching downloads'**
+  String get noMatches;
+
+  /// No description provided for @filteredEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No downloads match these filters'**
+  String get filteredEmpty;
+
+  /// No description provided for @searchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search by name or link'**
+  String get searchHint;
+
+  /// No description provided for @search.
+  ///
+  /// In en, this message translates to:
+  /// **'Search'**
+  String get search;
+
+  /// No description provided for @sort.
+  ///
+  /// In en, this message translates to:
+  /// **'Sort by'**
+  String get sort;
+
+  /// No description provided for @newest.
+  ///
+  /// In en, this message translates to:
+  /// **'Newest first'**
+  String get newest;
+
+  /// No description provided for @oldest.
+  ///
+  /// In en, this message translates to:
+  /// **'Oldest first'**
+  String get oldest;
+
+  /// No description provided for @byName.
+  ///
+  /// In en, this message translates to:
+  /// **'File name'**
+  String get byName;
+
+  /// No description provided for @largest.
+  ///
+  /// In en, this message translates to:
+  /// **'Largest first'**
+  String get largest;
+
+  /// No description provided for @fastest.
+  ///
+  /// In en, this message translates to:
+  /// **'Fastest first'**
+  String get fastest;
+
+  /// No description provided for @queueScheduler.
+  ///
+  /// In en, this message translates to:
+  /// **'Queue schedule'**
+  String get queueScheduler;
+
+  /// No description provided for @aboutApp.
+  ///
+  /// In en, this message translates to:
+  /// **'About NetGet'**
+  String get aboutApp;
+
+  /// No description provided for @activeDownloads.
+  ///
+  /// In en, this message translates to:
+  /// **'Active'**
+  String get activeDownloads;
+
+  /// No description provided for @completedDownloads.
+  ///
+  /// In en, this message translates to:
+  /// **'Completed'**
+  String get completedDownloads;
+
+  /// No description provided for @queuedDownloads.
+  ///
+  /// In en, this message translates to:
+  /// **'Queued'**
+  String get queuedDownloads;
+
+  /// No description provided for @pausedDownloads.
+  ///
+  /// In en, this message translates to:
+  /// **'Paused'**
+  String get pausedDownloads;
+
+  /// No description provided for @failedDownloads.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed'**
+  String get failedDownloads;
+
+  /// No description provided for @cancelledDownloads.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancelled'**
+  String get cancelledDownloads;
+
+  /// No description provided for @waitingForNetwork.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for network'**
+  String get waitingForNetwork;
+
+  /// No description provided for @cardView.
+  ///
+  /// In en, this message translates to:
+  /// **'Card view'**
+  String get cardView;
+
+  /// No description provided for @tableView.
+  ///
+  /// In en, this message translates to:
+  /// **'Compact view'**
+  String get tableView;
+
+  /// No description provided for @fileType.
+  ///
+  /// In en, this message translates to:
+  /// **'File type'**
+  String get fileType;
+
+  /// No description provided for @peakSpeed.
+  ///
+  /// In en, this message translates to:
+  /// **'Peak'**
+  String get peakSpeed;
+
+  /// No description provided for @graphNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Now'**
+  String get graphNow;
+
+  /// No description provided for @invalidClipboard.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy a valid download link first.'**
+  String get invalidClipboard;
+
+  /// No description provided for @browseFileLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Open in browser'**
+  String get browseFileLink;
+
+  /// No description provided for @refreshFileLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Update link'**
+  String get refreshFileLink;
+
+  /// No description provided for @moreActions.
+  ///
+  /// In en, this message translates to:
+  /// **'More actions'**
+  String get moreActions;
+
+  /// No description provided for @downloadLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Download URL'**
+  String get downloadLink;
+
+  /// No description provided for @analyzingLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking link…'**
+  String get analyzingLink;
+
+  /// No description provided for @checkLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Check link again'**
+  String get checkLink;
+
+  /// No description provided for @scheduleEnabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Run on a schedule'**
+  String get scheduleEnabled;
+
+  /// No description provided for @queueName.
+  ///
+  /// In en, this message translates to:
+  /// **'Queue'**
+  String get queueName;
+
+  /// No description provided for @startTime.
+  ///
+  /// In en, this message translates to:
+  /// **'Start time'**
+  String get startTime;
+
+  /// No description provided for @stopTime.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop time'**
+  String get stopTime;
+
+  /// No description provided for @statistics.
+  ///
+  /// In en, this message translates to:
+  /// **'Statistics'**
+  String get statistics;
+
+  /// No description provided for @idle.
+  ///
+  /// In en, this message translates to:
+  /// **'Idle'**
+  String get idle;
+
+  /// No description provided for @speedLastMinute.
+  ///
+  /// In en, this message translates to:
+  /// **'Transfer speed · Last 60 seconds'**
+  String get speedLastMinute;
+
+  /// No description provided for @currentSpeed.
+  ///
+  /// In en, this message translates to:
+  /// **'Current speed'**
+  String get currentSpeed;
+
+  /// No description provided for @averageSpeed.
+  ///
+  /// In en, this message translates to:
+  /// **'Average speed'**
+  String get averageSpeed;
 }
 
 class _AppLocalizationsDelegate

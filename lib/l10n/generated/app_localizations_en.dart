@@ -15,7 +15,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appFullName => 'NetGet Download Manager';
 
   @override
-  String get appSubtitle => 'Fast & Reliable File Transfers';
+  String get appSubtitle => 'Download manager';
 
   @override
   String get addUrl => 'Add URL';
@@ -80,7 +80,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get settings => 'Preferences';
+  String get settings => 'Settings';
 
   @override
   String get theme => 'Theme';
@@ -150,8 +150,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get noDownloads => 'No downloads in this category';
 
   @override
-  String get noDownloadsDesc =>
-      'Add a new download URL using the toolbar above.';
+  String get noDownloadsDesc => 'Add a file link to start a download.';
 
   @override
   String get pasteFromClipboard => 'Paste from clipboard';
@@ -215,4 +214,127 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get easternDigits => 'Eastern Arabic Digits (١، ٢، ٣)';
+
+  @override
+  String get queueEmpty => 'No downloads yet';
+
+  @override
+  String get noMatches => 'No matching downloads';
+
+  @override
+  String get filteredEmpty => 'No downloads match these filters';
+
+  @override
+  String get searchHint => 'Search by name or link';
+
+  @override
+  String get search => 'Search';
+
+  @override
+  String get sort => 'Sort by';
+
+  @override
+  String get newest => 'Newest first';
+
+  @override
+  String get oldest => 'Oldest first';
+
+  @override
+  String get byName => 'File name';
+
+  @override
+  String get largest => 'Largest first';
+
+  @override
+  String get fastest => 'Fastest first';
+
+  @override
+  String get queueScheduler => 'Queue schedule';
+
+  @override
+  String get aboutApp => 'About NetGet';
+
+  @override
+  String get activeDownloads => 'Active';
+
+  @override
+  String get completedDownloads => 'Completed';
+
+  @override
+  String get queuedDownloads => 'Queued';
+
+  @override
+  String get pausedDownloads => 'Paused';
+
+  @override
+  String get failedDownloads => 'Failed';
+
+  @override
+  String get cancelledDownloads => 'Cancelled';
+
+  @override
+  String get waitingForNetwork => 'Waiting for network';
+
+  @override
+  String get cardView => 'Card view';
+
+  @override
+  String get tableView => 'Compact view';
+
+  @override
+  String get fileType => 'File type';
+
+  @override
+  String get peakSpeed => 'Peak';
+
+  @override
+  String get graphNow => 'Now';
+
+  @override
+  String get invalidClipboard => 'Copy a valid download link first.';
+
+  @override
+  String get browseFileLink => 'Open in browser';
+
+  @override
+  String get refreshFileLink => 'Update link';
+
+  @override
+  String get moreActions => 'More actions';
+
+  @override
+  String get downloadLink => 'Download URL';
+
+  @override
+  String get analyzingLink => 'Checking link…';
+
+  @override
+  String get checkLink => 'Check link again';
+
+  @override
+  String get scheduleEnabled => 'Run on a schedule';
+
+  @override
+  String get queueName => 'Queue';
+
+  @override
+  String get startTime => 'Start time';
+
+  @override
+  String get stopTime => 'Stop time';
+
+  @override
+  String get statistics => 'Statistics';
+
+  @override
+  String get idle => 'Idle';
+
+  @override
+  String get speedLastMinute => 'Transfer speed · Last 60 seconds';
+
+  @override
+  String get currentSpeed => 'Current speed';
+
+  @override
+  String get averageSpeed => 'Average speed';
 }

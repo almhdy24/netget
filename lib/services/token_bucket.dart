@@ -1,53 +1,36 @@
-import 'dart:async';
 import 'dart:math';
 
-/// High-precision token-bucket rate limiter for bandwidth shaping.
+/// Shared bandwidth limiter. Concurrent workers reserve capacity before waiting.
 class TokenBucket {
   int targetBytesPerSec;
-  double _tokens;
-  DateTime _lastRefill;
+  double _tokens = 0;
+  final Stopwatch _clock = Stopwatch()..start();
+  int _lastRefill = 0;
 
-  TokenBucket({this.targetBytesPerSec = 0})
-    : _tokens = 0,
-      _lastRefill = DateTime.now();
+  TokenBucket({this.targetBytesPerSec = 0});
 
   bool get isUnlimited => targetBytesPerSec <= 0;
 
   void updateRate(int newTargetBytesPerSec) {
+    if (newTargetBytesPerSec == targetBytesPerSec) return;
     targetBytesPerSec = newTargetBytesPerSec;
-    if (isUnlimited) {
-      _tokens = double.infinity;
-    } else {
-      _tokens = min(_tokens, targetBytesPerSec.toDouble());
-    }
+    _tokens = 0;
+    _lastRefill = _clock.elapsedMicroseconds;
   }
 
-  void _refill() {
-    if (isUnlimited) return;
-    final now = DateTime.now();
-    final elapsedMs = now.difference(_lastRefill).inMicroseconds / 1000.0;
-    _lastRefill = now;
-
-    final addedTokens = (targetBytesPerSec * elapsedMs) / 1000.0;
-    final maxCapacity = targetBytesPerSec.toDouble();
-    _tokens = min(maxCapacity, _tokens + addedTokens);
-  }
-
-  /// Consumes [bytes] tokens. If not enough tokens are available, delays
-  /// asynchronously until sufficient tokens have refilled.
   Future<void> consume(int bytes) async {
     if (isUnlimited || bytes <= 0) return;
+    final now = _clock.elapsedMicroseconds;
+    final refill = targetBytesPerSec * (now - _lastRefill) / 1000000;
+    _lastRefill = now;
 
-    _refill();
-    if (_tokens >= bytes) {
-      _tokens -= bytes;
-      return;
+    // Negative tokens reserve future bandwidth. Parallel reservations add to
+    // the same debt, so workers cannot all spend the same future tokens.
+    _tokens = min(targetBytesPerSec.toDouble(), _tokens + refill) - bytes;
+    if (_tokens < 0) {
+      await Future<void>.delayed(
+        Duration(microseconds: (-_tokens * 1000000 / targetBytesPerSec).ceil()),
+      );
     }
-
-    final deficit = bytes - _tokens;
-    _tokens = 0;
-    final waitMs = ((deficit / targetBytesPerSec) * 1000.0).ceil();
-    await Future<void>.delayed(Duration(milliseconds: max(5, waitMs)));
-    _lastRefill = DateTime.now();
   }
 }

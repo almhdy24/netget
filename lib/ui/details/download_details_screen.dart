@@ -1,3 +1,4 @@
+import '../../l10n/strings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/segment_planner.dart';
@@ -9,7 +10,6 @@ import '../../services/analytics_service.dart';
 import '../../services/download_manager.dart';
 import 'segment_map_painter.dart';
 import 'speed_graph_painter.dart';
-import '../widgets/connection_pulse.dart';
 
 /// Classic IDM-style download properties screen with dedicated tabs:
 /// [General], [Segments], [Speed Graph], [Log].
@@ -102,13 +102,15 @@ class _DownloadDetailsScreenState extends State<DownloadDetailsScreen>
         final header = _buildHeader(context, task, statusColor);
         final tabBar = TabBar(
           controller: _tabController,
-          labelPadding: const EdgeInsets.symmetric(horizontal: 12),
+          isScrollable: true,
+          tabAlignment: TabAlignment.start,
+          labelPadding: const EdgeInsets.symmetric(horizontal: 14),
           indicatorSize: TabBarIndicatorSize.tab,
-          tabs: const [
-            Tab(text: 'General'),
-            Tab(text: 'Segments'),
-            Tab(text: 'Speed Graph'),
-            Tab(text: 'Log'),
+          tabs: [
+            Tab(text: context.strings.general),
+            Tab(text: context.strings.segments),
+            Tab(text: context.strings.speedGraph),
+            Tab(text: context.strings.log),
           ],
         );
 
@@ -155,13 +157,13 @@ class _DownloadDetailsScreenState extends State<DownloadDetailsScreen>
               if (task.status == DownloadStatus.downloading)
                 IconButton(
                   icon: const Icon(Icons.pause),
-                  tooltip: 'Pause',
+                  tooltip: context.strings.pause,
                   onPressed: () => widget.manager.pauseDownload(task.id),
                 )
               else if (task.status.isPaused || task.status.isFailed)
                 IconButton(
                   icon: const Icon(Icons.play_arrow),
-                  tooltip: 'Resume',
+                  tooltip: context.strings.resume,
                   onPressed: () => widget.manager.resumeDownload(task.id),
                 ),
               IconButton(
@@ -171,7 +173,7 @@ class _DownloadDetailsScreenState extends State<DownloadDetailsScreen>
               ),
               IconButton(
                 icon: const Icon(Icons.delete_outline),
-                tooltip: 'Delete',
+                tooltip: context.strings.delete,
                 onPressed: () async {
                   await widget.manager.deleteTask(task.id, deleteFile: false);
                   if (context.mounted) Navigator.of(context).pop();
@@ -318,7 +320,7 @@ class _DownloadDetailsScreenState extends State<DownloadDetailsScreen>
       mainAxisSize: MainAxisSize.min,
       children: [
         if (task.status == DownloadStatus.downloading) ...[
-          ConnectionPulse(isActive: true, color: color, size: 8),
+          Icon(Icons.circle, color: color, size: 8),
           const SizedBox(width: 4),
         ],
         Container(
@@ -1001,7 +1003,7 @@ class _DownloadDetailsScreenState extends State<DownloadDetailsScreen>
       padding: const EdgeInsets.all(12),
       children: [
         Text(
-          'LIVE TRANSFER SPEED (60 SECONDS)',
+          context.strings.speedLastMinute,
           style: theme.textTheme.labelSmall?.copyWith(
             fontWeight: FontWeight.w700,
             letterSpacing: 0.5,
@@ -1014,6 +1016,12 @@ class _DownloadDetailsScreenState extends State<DownloadDetailsScreen>
           child: CustomPaint(
             painter: SpeedGraphPainter(
               samples: speedSamples,
+              backgroundColor: theme.colorScheme.surface,
+              borderColor: theme.colorScheme.outlineVariant,
+              gridColor: theme.colorScheme.outlineVariant,
+              textColor: theme.colorScheme.onSurfaceVariant,
+              peakLabel: context.strings.peakSpeed,
+              nowLabel: context.strings.graphNow,
               isDark: isDark,
               primaryColor: theme.colorScheme.primary,
             ),
@@ -1025,7 +1033,7 @@ class _DownloadDetailsScreenState extends State<DownloadDetailsScreen>
             Expanded(
               child: _buildMetricCard(
                 context,
-                'Current Speed',
+                context.strings.currentSpeed,
                 NetGetUtils.formatSpeed(task.speedBytesPerSec),
                 theme.colorScheme.primary,
               ),
@@ -1034,7 +1042,7 @@ class _DownloadDetailsScreenState extends State<DownloadDetailsScreen>
             Expanded(
               child: _buildMetricCard(
                 context,
-                'Average Speed',
+                context.strings.averageSpeed,
                 NetGetUtils.formatSpeed(task.averageSpeedBytesPerSec),
                 theme.colorScheme.onSurface,
               ),

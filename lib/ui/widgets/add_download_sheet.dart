@@ -1,3 +1,4 @@
+import '../../l10n/strings.dart';
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
@@ -359,15 +360,17 @@ class _AddDownloadSheetState extends State<AddDownloadSheet> {
                   Expanded(
                     child: Row(
                       children: [
-                        Icon(
-                          Icons.add_link_rounded,
+                        Image.asset(
+                          'assets/branding/add_link.png',
+                          width: 22,
+                          height: 22,
                           color: theme.colorScheme.primary,
-                          size: 22,
+                          excludeFromSemantics: true,
                         ),
                         const SizedBox(width: 8),
                         Flexible(
                           child: Text(
-                            'Download File Info',
+                            context.strings.addUrl,
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.titleMedium?.copyWith(
                               fontWeight: FontWeight.bold,
@@ -389,7 +392,7 @@ class _AddDownloadSheetState extends State<AddDownloadSheet> {
                         ),
                         const SizedBox(width: 6),
                         Text(
-                          'Analyzing...',
+                          context.strings.analyzingLink,
                           style: theme.textTheme.bodySmall?.copyWith(
                             fontSize: 11,
                             color: theme.colorScheme.primary,
@@ -408,7 +411,7 @@ class _AddDownloadSheetState extends State<AddDownloadSheet> {
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
                     color: const Color(0xFFF57C00).withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(4),
                     border: Border.all(
                       color: const Color(0xFFF57C00).withValues(alpha: 0.3),
                     ),
@@ -448,11 +451,12 @@ class _AddDownloadSheetState extends State<AddDownloadSheet> {
               // URL Input
               TextField(
                 controller: _urlController,
+                textDirection: TextDirection.ltr,
                 keyboardType: TextInputType.url,
                 textInputAction: TextInputAction.next,
                 onSubmitted: (val) => _checkForDuplicateAndAnalyze(val),
                 decoration: InputDecoration(
-                  labelText: 'Download URL',
+                  labelText: context.strings.downloadLink,
                   hintText: 'https://example.com/file.zip',
                   prefixIcon: const Icon(Icons.link_rounded, size: 20),
                   suffixIcon: Row(
@@ -460,13 +464,13 @@ class _AddDownloadSheetState extends State<AddDownloadSheet> {
                     children: [
                       IconButton(
                         icon: const Icon(Icons.refresh_rounded, size: 18),
-                        tooltip: 'Re-analyze',
+                        tooltip: context.strings.checkLink,
                         onPressed: () =>
                             _checkForDuplicateAndAnalyze(_urlController.text),
                       ),
                       IconButton(
                         icon: const Icon(Icons.content_paste_rounded, size: 18),
-                        tooltip: 'Paste from clipboard',
+                        tooltip: context.strings.pasteFromClipboard,
                         onPressed: _pasteFromClipboard,
                       ),
                     ],
@@ -474,20 +478,6 @@ class _AddDownloadSheetState extends State<AddDownloadSheet> {
                   errorText: _errorText,
                 ),
               ),
-              if (_urlController.text.isEmpty) ...[
-                const SizedBox(height: 6),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: ActionChip(
-                    avatar: const Icon(Icons.content_paste_rounded, size: 14),
-                    label: const Text(
-                      'Paste from clipboard',
-                      style: TextStyle(fontSize: 12),
-                    ),
-                    onPressed: _pasteFromClipboard,
-                  ),
-                ),
-              ],
               if (_urlController.text
                       .split(RegExp(r'[\r\n]+'))
                       .where(
@@ -531,10 +521,10 @@ class _AddDownloadSheetState extends State<AddDownloadSheet> {
                     _isAutoName = false;
                   }
                 },
-                decoration: const InputDecoration(
-                  labelText: 'File Name',
+                decoration: InputDecoration(
+                  labelText: context.strings.byName,
                   hintText: 'Auto-detected',
-                  prefixIcon: Icon(Icons.description_outlined, size: 20),
+                  prefixIcon: const Icon(Icons.description_outlined, size: 20),
                 ),
               ),
               const SizedBox(height: 12),
@@ -546,7 +536,7 @@ class _AddDownloadSheetState extends State<AddDownloadSheet> {
                   color: isDark
                       ? const Color(0xFF14171A)
                       : const Color(0xFFF3F5F8),
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(4),
                   border: Border.all(
                     color: isDark
                         ? const Color(0xFF262B32)
@@ -646,7 +636,10 @@ class _AddDownloadSheetState extends State<AddDownloadSheet> {
                 decoration: const InputDecoration(
                   labelText: 'Save Subfolder',
                   hintText: 'e.g. Video, Documents, ISO',
-                  prefixIcon: Icon(Icons.create_new_folder_outlined, size: 20),
+                  prefixIcon: Icon(
+                    Icons.create_new_folder_outlined,
+                    size: 20,
+                  ),
                   helperText: 'Saved inside public Downloads/NetGet folder',
                 ),
               ),
@@ -798,10 +791,10 @@ class _AddDownloadSheetState extends State<AddDownloadSheet> {
                           : () => _submit(startNow: false),
                       style: OutlinedButton.styleFrom(
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
+                          borderRadius: BorderRadius.circular(4),
                         ),
                       ),
-                      child: const Text('Download later'),
+                      child: Text(context.strings.downloadLater),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -820,10 +813,10 @@ class _AddDownloadSheetState extends State<AddDownloadSheet> {
                               ),
                             )
                           : const Icon(Icons.download_rounded, size: 18),
-                      label: const Text('Start now'),
+                      label: Text(context.strings.startNow),
                       style: FilledButton.styleFrom(
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
+                          borderRadius: BorderRadius.circular(4),
                         ),
                       ),
                     ),

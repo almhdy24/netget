@@ -314,7 +314,7 @@ class _DataBudgetScreenState extends State<DataBudgetScreen> {
     return Card(
       elevation: 0,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(4),
         side: BorderSide(color: colorScheme.outlineVariant.withAlpha(80)),
       ),
       child: Padding(
@@ -380,7 +380,7 @@ class _DataBudgetScreenState extends State<DataBudgetScreen> {
             ),
             const SizedBox(height: 16),
             ClipRRect(
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(4),
               child: LinearProgressIndicator(
                 value: budgetBytes > 0
                     ? (percent / 100.0).clamp(0.0, 1.0)
@@ -432,7 +432,7 @@ class _DataBudgetScreenState extends State<DataBudgetScreen> {
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
                 color: colorScheme.primaryContainer.withAlpha(70),
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(4),
               ),
               child: Row(
                 children: [
@@ -459,8 +459,8 @@ class _DataBudgetScreenState extends State<DataBudgetScreen> {
                         const SizedBox(height: 2),
                         Text(
                           isArabic
-                              ? 'تم تحميل ${NetGetUtils.formatBytes(summary?.freeBytes ?? 0)} عبر الساعات المجانية دون خصم من باقتك.'
-                              : '${NetGetUtils.formatBytes(summary?.freeBytes ?? 0)} downloaded during free windows without cost.',
+                              ? 'تم تحميل ${NetGetUtils.formatBytes(summary?.freeBytes ?? 0)} خلال الساعات المستثناة من حساب الميزانية.'
+                              : '${NetGetUtils.formatBytes(summary?.freeBytes ?? 0)} downloaded during hours excluded from this budget.',
                           style: TextStyle(
                             fontSize: 11.5,
                             color: colorScheme.onSurfaceVariant,
@@ -486,7 +486,7 @@ class _DataBudgetScreenState extends State<DataBudgetScreen> {
     return Card(
       elevation: 0,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(4),
         side: BorderSide(color: colorScheme.outlineVariant.withAlpha(80)),
       ),
       child: Padding(
@@ -523,7 +523,7 @@ class _DataBudgetScreenState extends State<DataBudgetScreen> {
                 ToggleButtons(
                   isSelected: [_isGb, !_isGb],
                   onPressed: (index) => _onUnitChanged(index == 0),
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(4),
                   constraints: const BoxConstraints(
                     minWidth: 44,
                     minHeight: 40,
@@ -615,7 +615,7 @@ class _DataBudgetScreenState extends State<DataBudgetScreen> {
     return Card(
       elevation: 0,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(4),
         side: BorderSide(color: colorScheme.outlineVariant.withAlpha(80)),
       ),
       child: Padding(
@@ -734,7 +734,7 @@ class _DataBudgetScreenState extends State<DataBudgetScreen> {
     return Card(
       elevation: 0,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(4),
         side: BorderSide(color: colorScheme.outlineVariant.withAlpha(80)),
       ),
       child: Padding(

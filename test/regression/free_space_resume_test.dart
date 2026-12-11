@@ -9,7 +9,7 @@ void main() {
   HttpOverrides.global = null;
 
   test(
-    'CHARACTERIZATION: Free-space check on resume requires totalBytes instead of remaining bytes (totalBytes - alreadyDownloaded)',
+    'A valid partial file needs free space for remaining bytes only',
     () async {
       const totalSize = 1000 * 1024; // 1000 KB total
       const alreadyDownloaded = 800 * 1024; // 800 KB already on disk
@@ -28,11 +28,13 @@ void main() {
       final saveFile = File('${tempDir.path}/free_space_resume.bin');
 
       try {
+        await saveFile.writeAsBytes(server.data.sublist(0, alreadyDownloaded));
         final downloader = MultiConnectionDownloader(
           id: 'free_space_task',
           uri: server.downloadUri,
           savePath: saveFile.path,
           connectionCount: 1,
+          etag: server.strongEtag,
           diskSpaceChecker: (_) async => freeDiskSpace,
           initialSegments: const [
             DownloadSegment(
@@ -45,14 +47,9 @@ void main() {
           clientFactory: () => HttpClient(),
         );
 
-        // In buggy engine:
-        // Line 477 checks `freeBytes < totalBytes` (400 KB < 1000 KB) and throws:
-        // `FileSystemException: Insufficient disk space: need 1024000 bytes, but only 409600 bytes available`!
-        // Even though only 200 KB is needed to finish!
-        // In fixed engine: required space = totalBytes - alreadyDownloaded (200 KB), which fits in 400 KB!
         await downloader.start();
 
-        expect(await saveFile.exists(), isTrue);
+        expect(await saveFile.readAsBytes(), server.data);
       } finally {
         await server.stop();
         if (await tempDir.exists()) {

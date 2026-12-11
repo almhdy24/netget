@@ -12,6 +12,8 @@ class SpeedGraphPainter extends CustomPainter {
   final Color borderColor;
   final Color gridColor;
   final Color textColor;
+  final String peakLabel;
+  final String nowLabel;
 
   late final Paint _bgPaint;
   late final Paint _borderPaint;
@@ -33,6 +35,8 @@ class SpeedGraphPainter extends CustomPainter {
     Color? borderColor,
     Color? gridColor,
     Color? textColor,
+    this.peakLabel = 'Peak',
+    this.nowLabel = 'Now',
   }) : samples = List<double>.unmodifiable(samples),
        backgroundColor =
            backgroundColor ??
@@ -57,7 +61,7 @@ class SpeedGraphPainter extends CustomPainter {
       ..color = this.gridColor
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.0;
-    _fillPaint = Paint()..style = PaintingStyle.fill;
+    _fillPaint = Paint()..color = primaryColor.withValues(alpha: 0.09);
     _linePaint = Paint()
       ..color = primaryColor
       ..style = PaintingStyle.stroke
@@ -103,10 +107,11 @@ class SpeedGraphPainter extends CustomPainter {
 
     if (samples.isEmpty) return;
 
-    final maxSpeed = max(1024.0, samples.reduce(max));
     const totalPoints = 60;
     final startIndex = max(0, samples.length - totalPoints);
     final effectiveSamples = samples.sublist(startIndex);
+    final peak = effectiveSamples.reduce(max);
+    final maxSpeed = max(1024.0, peak);
 
     if (effectiveSamples.length >= 2) {
       final stepX = size.width / (totalPoints - 1);
@@ -137,24 +142,15 @@ class SpeedGraphPainter extends CustomPainter {
       _fillPath.lineTo(lastPoint.dx, size.height);
       _fillPath.close();
 
-      _fillPaint.shader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [
-          primaryColor.withValues(alpha: 0.25),
-          primaryColor.withValues(alpha: 0.0),
-        ],
-      ).createShader(rect);
-
       canvas.drawPath(_fillPath, _fillPaint);
       canvas.drawPath(_linePath, _linePaint);
       canvas.drawCircle(lastPoint, 3.0, _dotPaint);
     }
 
     // Peak speed label
-    final maxLabel = NetGetUtils.formatSpeed(maxSpeed);
+    final maxLabel = NetGetUtils.formatSpeed(peak);
     _textPainter.text = TextSpan(
-      text: 'Peak: $maxLabel',
+      text: '$peakLabel: $maxLabel',
       style: TextStyle(
         fontSize: 10,
         fontWeight: FontWeight.w600,
@@ -167,7 +163,7 @@ class SpeedGraphPainter extends CustomPainter {
 
     // Time markings label ("-60s" ... "Now")
     _textPainter.text = TextSpan(
-      text: 'Now',
+      text: nowLabel,
       style: TextStyle(
         fontSize: 9,
         fontWeight: FontWeight.w500,
@@ -188,7 +184,13 @@ class SpeedGraphPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant SpeedGraphPainter oldDelegate) {
     if (oldDelegate.isDark != isDark ||
-        oldDelegate.primaryColor != primaryColor) {
+        oldDelegate.primaryColor != primaryColor ||
+        oldDelegate.backgroundColor != backgroundColor ||
+        oldDelegate.borderColor != borderColor ||
+        oldDelegate.gridColor != gridColor ||
+        oldDelegate.textColor != textColor ||
+        oldDelegate.peakLabel != peakLabel ||
+        oldDelegate.nowLabel != nowLabel) {
       return true;
     }
     if (oldDelegate.samples.length != samples.length) return true;

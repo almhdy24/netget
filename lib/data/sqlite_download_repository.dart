@@ -287,6 +287,9 @@ class SqliteDownloadRepository implements DownloadRepository {
         orElse: () => DownloadStatus.queued,
       );
 
+      final interrupted =
+          status == DownloadStatus.downloading ||
+          status == DownloadStatus.queued;
       // Sanitize interrupted tasks on restart
       if (status == DownloadStatus.downloading ||
           status == DownloadStatus.queued) {
@@ -324,7 +327,9 @@ class SqliteDownloadRepository implements DownloadRepository {
         checksumExpected: row['checksum_expected'] as String?,
         checksumActual: row['checksum_actual'] as String?,
         checksumAlgorithm: row['checksum_algorithm'] as String?,
-        pauseReason: row['pause_reason'] as String?,
+        pauseReason: interrupted
+            ? 'interrupted'
+            : row['pause_reason'] as String?,
         networkPolicy: NetworkPolicy.fromString(
           row['network_policy'] as String?,
         ),

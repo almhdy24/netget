@@ -2,6 +2,13 @@
 
 All notable changes to the NetGet project are documented in this file.
 
+## [1.0.1] - 2026-12-11
+
+- Updated the original NetGet visual identity, compact queue, and Arabic and English controls.
+- Validated range response boundaries and lengths, closed metadata probes without transferring payloads, and persisted only flushed segments.
+- Bounded range fallbacks and worker retries, shared the bandwidth cap, and restored interrupted tasks when reopening the app.
+- Updated the Android 16 release configuration and added fail-closed artifact signature and 16 KB alignment checks.
+
 ## [1.0.0-rc5] - 2026-11-18
 
 ### Added

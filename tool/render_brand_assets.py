@@ -83,6 +83,10 @@ def main():
         dest = os.path.join(RES_DIR, folder, 'splash_logo.png')
         render_svg(splash_svg, dest, size, size)
 
+    for name in ("add_link", "queue"):
+        render_svg(os.path.join(BRANDING_DIR, f"{name}.svg"),
+                   os.path.join(BRANDING_DIR, f"{name}.png"), 72, 72)
+
     print("\nAll brand assets successfully generated from SVG master artwork!")
 
 if __name__ == '__main__':

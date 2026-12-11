@@ -97,9 +97,14 @@ jobs:
           echo "Release keystore verified and key.properties created."
 
       - name: Build Release Android App Bundle (AAB Only)
+        env:
+          ALMHDY_PROJECT_KEY: ${{ secrets.ALMHDY_PROJECT_KEY }}
         run: |
-          echo "Compiling Google Play Release App Bundle (.aab)..."
-          flutter build appbundle --release
+          BUILD_ARGS=(--release --no-pub)
+          if [ -n "$ALMHDY_PROJECT_KEY" ]; then
+            BUILD_ARGS+=("--dart-define=ALMHDY_PROJECT_KEY=$ALMHDY_PROJECT_KEY")
+          fi
+          flutter build appbundle "${BUILD_ARGS[@]}"
 
       - name: Stage & Verify Google Play Bundle
         run: |
@@ -128,7 +133,9 @@ jobs:
         run: |
           AAB_FILE=$(ls dist-aab/*.aab | head -n 1)
           echo "Verifying signature for $AAB_FILE..."
+          jarsigner -verify "$AAB_FILE" | grep -F "jar verified."
           keytool -printcert -jarfile "$AAB_FILE"
+          bash tool/check_16kb_page_alignment.sh dist-aab
 
       - name: Upload Google Play Release AAB (Artifact Only)
         uses: actions/upload-artifact@v4
