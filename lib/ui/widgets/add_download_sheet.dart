@@ -636,11 +636,8 @@ class _AddDownloadSheetState extends State<AddDownloadSheet> {
                 decoration: const InputDecoration(
                   labelText: 'Save Subfolder',
                   hintText: 'e.g. Video, Documents, ISO',
-                  prefixIcon: Icon(
-                    Icons.create_new_folder_outlined,
-                    size: 20,
-                  ),
-                  helperText: 'Saved inside public Downloads/NetGet folder',
+                  prefixIcon: Icon(Icons.create_new_folder_outlined, size: 20),
+                  helperText: 'Folder within NetGet downloads',
                 ),
               ),
               const SizedBox(height: 12),

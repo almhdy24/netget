@@ -9,6 +9,7 @@ import '../../core/utils.dart';
 import '../../models/download_status.dart';
 import '../../models/download_task.dart';
 import '../../services/download_manager.dart';
+import '../../services/storage_service.dart';
 import '../details/download_details_screen.dart';
 import 'nearby_share_sheet.dart';
 import 'thread_bar.dart';
@@ -1075,6 +1076,22 @@ class DownloadCard extends StatelessWidget {
     }
 
     try {
+      if (Platform.isAndroid) {
+        final opened = await StorageService.instance.openFile(task.savePath);
+        if (!opened && context.mounted) {
+          final arabic = Directionality.of(context) == TextDirection.rtl;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                arabic
+                    ? 'تعذّر فتح الملف. جرّب مشاركته مع تطبيق آخر.'
+                    : 'Could not open the file. Try sharing it with another app.',
+              ),
+            ),
+          );
+        }
+        return;
+      }
       final result = await OpenFilex.open(task.savePath);
       if (result.type != ResultType.done && context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

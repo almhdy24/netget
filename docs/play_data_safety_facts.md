@@ -1,6 +1,6 @@
 # NetGet Google Play Data safety
 
-NetGet keeps downloads, file names, URLs, paths, queue state and segment checkpoints on the device. The SQLite repository migrates the legacy JSON task store. Device settings and mobile-data usage limits are local. NetGet has no user accounts, ads, location collection or advertising identifier integration.
+NetGet keeps downloads, file names, URLs, paths, queue state and segment checkpoints on the device. The SQLite repository migrates the legacy JSON task store. Android saves new files under app-owned download storage and grants file-specific access through FileProvider when the user opens or shares a file. Device settings and mobile-data usage limits are local. NetGet has no user accounts, ads, location collection or advertising identifier integration.
 
 Downloads connect directly to the origin or redirect destination selected by the link. Users may also choose HTTP links and local Nearby Share. These transfers can be unencrypted. AlmHdy Analytics sends telemetry to `api.almhdy24.com` over HTTPS only when a build has an analytics project key and the user consents. Analytics are off by default.
 

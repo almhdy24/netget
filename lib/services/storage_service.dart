@@ -7,8 +7,7 @@ import '../core/constants.dart';
 /// Manages the two-stage download storage architecture (ADR 002).
 ///
 /// Stage 1 (In-progress): Random-access writes live in `<app external files>/parts/<taskId>.part`.
-/// Stage 2 (Finalize): On completion, verified and moved to public `Downloads/NetGet/<Category>/`
-/// or user-selected custom folder via SAF/MediaStore.
+/// Stage 2 (Finalize): Verified files move to their category folder under app storage.
 class StorageService {
   static StorageService? _instance;
   static StorageService get instance => _instance ??= StorageService();
@@ -70,15 +69,12 @@ class StorageService {
     if (_publicDownloadsResolver != null) {
       baseDownloads = await _publicDownloadsResolver();
     } else if (Platform.isAndroid) {
-      // Standard public Android downloads path: /storage/emulated/0/Download/NetGet/<Category>
-      final downloadDir = Directory('/storage/emulated/0/Download');
-      if (await downloadDir.exists()) {
-        baseDownloads = downloadDir;
-      } else {
-        baseDownloads =
-            (await getDownloadsDirectory()) ??
-            (await getApplicationDocumentsDirectory());
-      }
+      final directories = await getExternalStorageDirectories(
+        type: StorageDirectory.downloads,
+      );
+      baseDownloads = directories != null && directories.isNotEmpty
+          ? directories.first
+          : await getApplicationDocumentsDirectory();
     } else {
       baseDownloads =
           (await getDownloadsDirectory()) ??

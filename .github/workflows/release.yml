@@ -195,6 +195,10 @@ jobs:
             BADGING=$("$BUILD_TOOLS/aapt2" dump badging "$apk")
             grep -Fq "package: name='com.elmahdi.netget' versionCode='$VERSION_CODE' versionName='${VERSION%+*}'" <<<"$BADGING"
             grep -Fxq "targetSdkVersion:'36'" <<<"$BADGING"
+            if grep -Eq "android.permission.(READ_MEDIA_|READ_EXTERNAL_STORAGE|MANAGE_EXTERNAL_STORAGE|REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)" <<<"$BADGING"; then
+              echo "::error::The APK declares a broad media, storage or battery exemption permission."
+              exit 1
+            fi
           done
           for aab in dist/*.aab; do
             jarsigner -verify "$aab" | grep -F 'jar verified.'
