@@ -58,7 +58,7 @@ class DataBudgetService {
         if (res != null && res.isNotEmpty) return res;
       } catch (_) {}
     }
-    return 'wifi';
+    return Platform.isAndroid ? 'unknown' : 'wifi';
   }
 
   /// Records downloaded bytes into SQLite `usage_ledger`.
@@ -191,13 +191,43 @@ class DataBudgetService {
     return 0;
   }
 
+  Future<int> getDailyMeteredBytes(DateTime now) async {
+    final start = DateTime(now.year, now.month, now.day);
+    final end = DateTime(now.year, now.month, now.day + 1);
+    try {
+      final db =
+          await (_dbResolver?.call() ?? SqliteDownloadRepository().database);
+      final rows = await db.rawQuery(
+        "SELECT SUM(bytes) AS total FROM usage_ledger "
+        "WHERE network_type = 'mobile' AND timestamp >= ? AND timestamp < ?",
+        [start.millisecondsSinceEpoch, end.millisecondsSinceEpoch],
+      );
+      return (rows.single['total'] as int?) ?? 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
   /// Evaluates whether a download task is allowed to run given its network policy and current network/budget.
   Future<NetworkCheckResult> checkAllowed({
     required NetworkPolicy policy,
     required AppSettings settings,
     bool? isWifiOverride,
+    bool chargingOnly = false,
     DateTime? now,
   }) async {
+    if (chargingOnly && Platform.isAndroid) {
+      var charging = false;
+      try {
+        charging = await _platform.invokeMethod<bool>('isCharging') ?? false;
+      } catch (_) {}
+      if (!charging) {
+        return const NetworkCheckResult.paused(
+          pauseReason: 'charging',
+          message: 'Waiting for charging',
+        );
+      }
+    }
     final netType = isWifiOverride != null
         ? (isWifiOverride ? 'wifi' : 'mobile')
         : await getNetworkType();
@@ -246,6 +276,16 @@ class DataBudgetService {
       );
       if (insideFree) {
         return const NetworkCheckResult.allowed();
+      }
+
+      final dailyLimit = settings.dailyBudgetBytes ?? 0;
+      if (dailyLimit > 0 &&
+          settings.budgetHardStop &&
+          await getDailyMeteredBytes(now ?? DateTime.now()) >= dailyLimit) {
+        return const NetworkCheckResult.paused(
+          pauseReason: 'budget',
+          message: 'Daily mobile data budget reached',
+        );
       }
 
       if (settings.monthlyBudgetBytes != null &&

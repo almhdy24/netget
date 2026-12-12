@@ -34,6 +34,8 @@ class MockSidecarHttpClient implements HttpClient {
 }
 
 class MockSidecarHttpRequest implements HttpClientRequest {
+  @override
+  bool followRedirects = true;
   final int statusCode;
   final String body;
 
@@ -56,6 +58,9 @@ class MockSidecarHttpResponse extends Stream<List<int>>
   @override
   final int statusCode;
   final String body;
+
+  @override
+  int get contentLength => utf8.encode(body).length;
 
   MockSidecarHttpResponse({required this.statusCode, required this.body});
 
@@ -80,6 +85,8 @@ class MockSidecarHttpResponse extends Stream<List<int>>
 }
 
 class MockHttpHeaders implements HttpHeaders {
+  @override
+  void set(String name, Object value, {bool preserveHeaderCase = false}) {}
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

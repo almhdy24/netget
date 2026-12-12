@@ -10,6 +10,7 @@ class AppSettings {
   final bool analyticsPromptShown;
   final int maxConcurrent;
   final int connectionsPerDownload;
+  final int retryLimit;
   final SpeedMode speedMode;
   final bool wifiOnly;
   final bool soundsEnabled;
@@ -17,6 +18,7 @@ class AppSettings {
   final bool autoResumeInterrupted;
   final bool autoResumeOnBoot;
   final int? monthlyBudgetBytes;
+  final int? dailyBudgetBytes;
   final int budgetResetDay;
   final int warningThresholdPercent;
   final bool budgetHardStop;
@@ -32,6 +34,7 @@ class AppSettings {
     this.analyticsPromptShown = false,
     this.maxConcurrent = NetGetConstants.maxConcurrentDownloads,
     this.connectionsPerDownload = NetGetConstants.defaultConnections,
+    this.retryLimit = 3,
     this.speedMode = SpeedMode.unlimited,
     this.wifiOnly = false,
     this.soundsEnabled = true,
@@ -39,6 +42,7 @@ class AppSettings {
     this.autoResumeInterrupted = true,
     this.autoResumeOnBoot = false,
     this.monthlyBudgetBytes,
+    this.dailyBudgetBytes,
     this.budgetResetDay = 1,
     this.warningThresholdPercent = 80,
     this.budgetHardStop = true,
@@ -55,6 +59,7 @@ class AppSettings {
     bool? analyticsPromptShown,
     int? maxConcurrent,
     int? connectionsPerDownload,
+    int? retryLimit,
     SpeedMode? speedMode,
     bool? wifiOnly,
     bool? soundsEnabled,
@@ -62,6 +67,7 @@ class AppSettings {
     bool? autoResumeInterrupted,
     bool? autoResumeOnBoot,
     int? monthlyBudgetBytes,
+    int? dailyBudgetBytes,
     int? budgetResetDay,
     int? warningThresholdPercent,
     bool? budgetHardStop,
@@ -78,6 +84,7 @@ class AppSettings {
       maxConcurrent: maxConcurrent ?? this.maxConcurrent,
       connectionsPerDownload:
           connectionsPerDownload ?? this.connectionsPerDownload,
+      retryLimit: retryLimit ?? this.retryLimit,
       speedMode: speedMode ?? this.speedMode,
       wifiOnly: wifiOnly ?? this.wifiOnly,
       soundsEnabled: soundsEnabled ?? this.soundsEnabled,
@@ -86,6 +93,7 @@ class AppSettings {
           autoResumeInterrupted ?? this.autoResumeInterrupted,
       autoResumeOnBoot: autoResumeOnBoot ?? this.autoResumeOnBoot,
       monthlyBudgetBytes: monthlyBudgetBytes ?? this.monthlyBudgetBytes,
+      dailyBudgetBytes: dailyBudgetBytes ?? this.dailyBudgetBytes,
       budgetResetDay: budgetResetDay ?? this.budgetResetDay,
       warningThresholdPercent:
           warningThresholdPercent ?? this.warningThresholdPercent,
@@ -105,6 +113,7 @@ class AppSettings {
     'analyticsPromptShown': analyticsPromptShown,
     'maxConcurrent': maxConcurrent,
     'connectionsPerDownload': connectionsPerDownload,
+    'retryLimit': retryLimit,
     'speedMode': speedMode.name,
     'wifiOnly': wifiOnly,
     'soundsEnabled': soundsEnabled,
@@ -112,6 +121,7 @@ class AppSettings {
     'autoResumeInterrupted': autoResumeInterrupted,
     'autoResumeOnBoot': autoResumeOnBoot,
     'monthlyBudgetBytes': monthlyBudgetBytes,
+    'dailyBudgetBytes': dailyBudgetBytes,
     'budgetResetDay': budgetResetDay,
     'warningThresholdPercent': warningThresholdPercent,
     'budgetHardStop': budgetHardStop,
@@ -162,6 +172,7 @@ class AppSettings {
       connectionsPerDownload:
           json['connectionsPerDownload'] as int? ??
           NetGetConstants.defaultConnections,
+      retryLimit: (json['retryLimit'] as int? ?? 3).clamp(0, 8),
       speedMode: parsedSpeed,
       wifiOnly: json['wifiOnly'] as bool? ?? false,
       soundsEnabled: json['soundsEnabled'] as bool? ?? true,
@@ -169,6 +180,7 @@ class AppSettings {
       autoResumeInterrupted: json['autoResumeInterrupted'] as bool? ?? true,
       autoResumeOnBoot: json['autoResumeOnBoot'] as bool? ?? false,
       monthlyBudgetBytes: json['monthlyBudgetBytes'] as int?,
+      dailyBudgetBytes: json['dailyBudgetBytes'] as int?,
       budgetResetDay: json['budgetResetDay'] as int? ?? 1,
       warningThresholdPercent: json['warningThresholdPercent'] as int? ?? 80,
       budgetHardStop: json['budgetHardStop'] as bool? ?? true,

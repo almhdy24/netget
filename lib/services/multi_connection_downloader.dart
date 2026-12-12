@@ -5,9 +5,8 @@ import 'package:flutter/services.dart';
 import '../core/constants.dart';
 import '../core/segment_planner.dart';
 import '../core/utils.dart';
+import 'download_http_transport.dart';
 import 'token_bucket.dart';
-
-const String _defaultUserAgent = 'NetGet/1.0 (Android; en-US)';
 
 /// Global pool that restricts concurrent HTTP connections per host across all active downloads.
 /// The default limit of 6 connections per host follows the standard modern browser convention
@@ -17,6 +16,22 @@ class HostConnectionPool {
 
   final int maxConnectionsPerHost;
   final Map<String, int> _activePerHost = {};
+  final Map<String, Completer<void>> _slotFreed = {};
+
+  Future<void Function()?> waitForSlot(
+    String host,
+    Future<void> stopped,
+  ) async {
+    while (availableSlots(host) == 0) {
+      final signal = _slotFreed.putIfAbsent(host, Completer<void>.new);
+      final freed = await Future.any([
+        signal.future.then((_) => true),
+        stopped.then((_) => false),
+      ]);
+      if (!freed) return null;
+    }
+    return acquire(host);
+  }
 
   HostConnectionPool({this.maxConnectionsPerHost = 6});
 
@@ -44,6 +59,7 @@ class HostConnectionPool {
         } else {
           _activePerHost[host] = current - 1;
         }
+        _slotFreed.remove(host)?.complete();
       }
     };
   }
@@ -280,7 +296,11 @@ class MultiConnectionDownloader {
   final Future<ConcurrentFileWriter> Function(File file)? writerFactory;
   final int speedLimitBytesPerSec;
   final TokenBucket? tokenBucket;
+  final TokenBucket? taskTokenBucket;
   final String? expectedFileName;
+  final Map<String, String> requestHeaders;
+  final void Function(int bytes)? onBytesReceived;
+  final int maxRetries;
 
   bool _isPaused = false;
   bool _abortingWorkers = false;
@@ -291,7 +311,7 @@ class MultiConnectionDownloader {
   bool _isCancelled = false;
   ConcurrentFileWriter? _writer;
   final List<HttpClient> _activeClients = [];
-  final List<HttpClientRequest> _activeRequests = [];
+  Uri? _probedUrl;
 
   List<DownloadSegment> segments = [];
   int totalBytes = -1;
@@ -317,7 +337,11 @@ class MultiConnectionDownloader {
     this.writerFactory,
     this.speedLimitBytesPerSec = 0,
     TokenBucket? tokenBucket,
+    this.taskTokenBucket,
     this.expectedFileName,
+    this.requestHeaders = const {},
+    this.onBytesReceived,
+    this.maxRetries = 3,
     List<DownloadSegment>? initialSegments,
   }) : hostPool = hostPool ?? HostConnectionPool.defaultPool,
        tokenBucket =
@@ -437,24 +461,29 @@ class MultiConnectionDownloader {
     while (!_stopped) {
       final client = clientFactory();
       _activeClients.add(client);
-      final releaseHostSlot = hostPool.acquire(uri.host);
-      HttpClientRequest? activeRequest;
+      void Function()? releaseHostSlot;
       try {
-        final request = await client.openUrl('GET', uri);
-        activeRequest = request;
-        _activeRequests.add(request);
-        request.headers.set(HttpHeaders.userAgentHeader, _defaultUserAgent);
-        request.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
-        request.headers.set(HttpHeaders.rangeHeader, 'bytes=0-0');
-        if (NetGetUtils.isStrongEtag(etag)) {
-          request.headers.set(HttpHeaders.ifRangeHeader, etag!);
-        } else if (lastModified != null && lastModified!.trim().isNotEmpty) {
-          request.headers.set(HttpHeaders.ifRangeHeader, lastModified!);
-        }
-
-        final response = await request.close().timeout(
-          NetGetConstants.connectTimeout,
+        final validator = NetGetUtils.isStrongEtag(etag) ? etag : lastModified;
+        final result = await DownloadHttpTransport.get(
+          client,
+          uri,
+          headers: {
+            ...requestHeaders,
+            HttpHeaders.rangeHeader: 'bytes=0-0',
+            if (validator != null && validator.isNotEmpty)
+              HttpHeaders.ifRangeHeader: validator,
+          },
+          beforeRequest: (url) async {
+            releaseHostSlot?.call();
+            releaseHostSlot = await hostPool.waitForSlot(
+              url.host,
+              _stopRetrying.future,
+            );
+            if (_stopped) throw const HttpException('Download stopped');
+          },
         );
+        final response = result.response;
+        _probedUrl = result.url;
         final statusCode = response.statusCode;
 
         if (_isPaused || _isCancelled) {
@@ -479,7 +508,7 @@ class MultiConnectionDownloader {
           );
           attempt++;
           client.close(force: true);
-          releaseHostSlot();
+          releaseHostSlot?.call();
           await _waitToRetry(delay);
           continue;
         }
@@ -568,8 +597,7 @@ class MultiConnectionDownloader {
         }
         rethrow;
       } finally {
-        _activeRequests.remove(activeRequest);
-        releaseHostSlot();
+        releaseHostSlot?.call();
         client.close(force: true);
         _activeClients.remove(client);
       }
@@ -836,7 +864,6 @@ class MultiConnectionDownloader {
     void Function(int chunkLength) onChunk,
   ) async {
     int retryCount = 0;
-    const int maxRetries = 3;
     final segIdx = segment.index;
 
     while (!_stopped) {
@@ -845,16 +872,8 @@ class MultiConnectionDownloader {
 
       final client = clientFactory();
       _activeClients.add(client);
-      final releaseHostSlot = hostPool.acquire(uri.host);
-      HttpClientRequest? activeRequest;
-
+      void Function()? releaseHostSlot;
       try {
-        final request = await client.openUrl('GET', uri);
-        activeRequest = request;
-        _activeRequests.add(request);
-        request.headers.set(HttpHeaders.userAgentHeader, _defaultUserAgent);
-        request.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
-
         final startOffset = currentSeg.currentOffset;
         final endOffset = currentSeg.endByte;
 
@@ -875,19 +894,37 @@ class MultiConnectionDownloader {
 
         final requestedRange =
             isRangeSupported && (startOffset > 0 || segments.length > 1);
-        if (requestedRange) {
-          final rangeHeaderValue = endOffset >= 0
-              ? 'bytes=$startOffset-$endOffset'
-              : 'bytes=$startOffset-';
-          request.headers.set(HttpHeaders.rangeHeader, rangeHeaderValue);
-          if (ifRangeValidator != null) {
-            request.headers.set(HttpHeaders.ifRangeHeader, ifRangeValidator);
-          }
-        }
-
-        final response = await request.close().timeout(
-          NetGetConstants.connectTimeout,
+        final result = await DownloadHttpTransport.get(
+          client,
+          uri,
+          headers: {
+            ...requestHeaders,
+            if (requestedRange)
+              HttpHeaders.rangeHeader: endOffset >= 0
+                  ? 'bytes=$startOffset-$endOffset'
+                  : 'bytes=$startOffset-',
+            if (requestedRange && ifRangeValidator != null)
+              HttpHeaders.ifRangeHeader: ifRangeValidator,
+          },
+          beforeRequest: (url) async {
+            releaseHostSlot?.call();
+            releaseHostSlot = await hostPool.waitForSlot(
+              url.host,
+              _stopRetrying.future,
+            );
+            if (_stopped) throw const HttpException('Download stopped');
+          },
         );
+        final response = result.response;
+        final probe = _probedUrl;
+        if (requestedRange &&
+            probe != null &&
+            (!DownloadHttpTransport.sameOrigin(probe, result.url) ||
+                probe.path != result.url.path)) {
+          throw const FormatException(
+            'The redirect destination changed during a ranged transfer',
+          );
+        }
         final statusCode = response.statusCode;
 
         if (statusCode == HttpStatus.tooManyRequests ||
@@ -912,7 +949,7 @@ class MultiConnectionDownloader {
           );
           retryCount++;
           client.close(force: true);
-          releaseHostSlot();
+          releaseHostSlot?.call();
           await _waitToRetry(delay);
           continue;
         }
@@ -1009,7 +1046,12 @@ class MultiConnectionDownloader {
         }
 
         Future<void> writeChunk(List<int> chunk) async {
-          if (tokenBucket != null && !tokenBucket!.isUnlimited) {
+          if (taskTokenBucket != null) {
+            await Future.wait([
+              taskTokenBucket!.consume(chunk.length),
+              if (tokenBucket != null) tokenBucket!.consume(chunk.length),
+            ]);
+          } else if (tokenBucket != null && !tokenBucket!.isUnlimited) {
             await tokenBucket!.consume(chunk.length);
           }
           if (_stopped) return;
@@ -1028,6 +1070,7 @@ class MultiConnectionDownloader {
         )) {
           if (_stopped) return;
           received += chunk.length;
+          onBytesReceived?.call(chunk.length);
           if (expectedBytes >= 0 && received > expectedBytes) {
             throw const FormatException(
               'Response exceeds requested byte range',
@@ -1076,15 +1119,14 @@ class MultiConnectionDownloader {
             'Segment $segIdx error ($e) at offset ${segments[segIdx].currentOffset}. Retrying in ${delay.inMilliseconds}ms (attempt $retryCount/$maxRetries)...',
           );
           client.close(force: true);
-          releaseHostSlot();
+          releaseHostSlot?.call();
           await _waitToRetry(delay);
           continue;
         }
 
         rethrow;
       } finally {
-        _activeRequests.remove(activeRequest);
-        releaseHostSlot();
+        releaseHostSlot?.call();
         client.close(force: true);
         _activeClients.remove(client);
       }
@@ -1095,11 +1137,6 @@ class MultiConnectionDownloader {
   Future<void> pause() async {
     _isPaused = true;
     if (!_stopRetrying.isCompleted) _stopRetrying.complete();
-    for (final req in _activeRequests) {
-      try {
-        req.abort();
-      } catch (_) {}
-    }
     for (final client in _activeClients) {
       try {
         client.close(force: true);
@@ -1117,11 +1154,6 @@ class MultiConnectionDownloader {
   Future<void> cancel() async {
     _isCancelled = true;
     if (!_stopRetrying.isCompleted) _stopRetrying.complete();
-    for (final req in _activeRequests) {
-      try {
-        req.abort();
-      } catch (_) {}
-    }
     for (final client in _activeClients) {
       try {
         client.close(force: true);

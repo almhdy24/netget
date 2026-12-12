@@ -16,8 +16,10 @@ import '../models/data_budget.dart';
 import '../models/download_status.dart';
 import '../models/download_task.dart';
 import '../models/queue_schedule.dart';
+import '../models/transfer_options.dart';
 import 'analytics_service.dart';
 import 'data_budget_service.dart';
+import 'download_http_transport.dart';
 import 'integrity_service.dart';
 import 'multi_connection_downloader.dart';
 import 'storage_service.dart';
@@ -25,9 +27,8 @@ import 'storage_service.dart';
 export '../models/queue_schedule.dart';
 
 class _ActiveDownloadContext {
-  HttpClientRequest? request;
-  StreamSubscription<List<int>>? subscription;
-  IOSink? sink;
+  int unrecordedBytes = 0;
+  bool isFinalizing = false;
   MultiConnectionDownloader? multiDownloader;
   bool isPaused = false;
   bool isCancelled = false;
@@ -95,6 +96,10 @@ class DownloadManager extends ChangeNotifier {
 
   // In-memory desktop enhancements: ring buffers & state
   final Map<String, List<TaskLogEvent>> _taskLogs = {};
+  static final _urlsInDiagnostics = RegExp(
+    r'''https?://[^\s<>"']+''',
+    caseSensitive: false,
+  );
   final Map<String, List<double>> _taskSpeedSamples = {};
   final Map<String, DateTime> _taskStartTimes = {};
   final Map<String, int> _taskBaseElapsedSeconds = {};
@@ -135,6 +140,7 @@ class DownloadManager extends ChangeNotifier {
     int? totalBytes,
     double speedBytesPerSec = 0.0,
     List<DownloadSegment>? segments,
+    bool accountProgress = true,
   }) {
     final task = _store.getById(taskId);
     if (task != null && task.status == DownloadStatus.downloading) {
@@ -152,7 +158,7 @@ class DownloadManager extends ChangeNotifier {
       final deltaBytes = downloadedBytes - prevDownloaded;
       if (deltaBytes > 0) {
         _networkRetryAttempts.remove(taskId);
-        _recordUsageAsync(taskId, deltaBytes);
+        if (accountProgress) unawaited(_recordUsageAsync(taskId, deltaBytes));
       }
 
       final updated = _store.update(
@@ -175,7 +181,37 @@ class DownloadManager extends ChangeNotifier {
     }
   }
 
-  final Set<String> _startingTasks = {};
+  final Map<String, Completer<void>> _transfers = {};
+  final Map<String, Future<void>> _taskCommands = {};
+
+  Future<void> _serializeTaskCommand(
+    String id,
+    Future<void> Function() command,
+  ) async {
+    final previous = _taskCommands[id];
+    final operation = previous == null
+        ? Future<void>.value().then((_) => command())
+        : previous.then((_) => command(), onError: (Object _) => command());
+    _taskCommands[id] = operation;
+    try {
+      await operation;
+    } finally {
+      if (identical(_taskCommands[id], operation)) {
+        _taskCommands.remove(id);
+      }
+    }
+  }
+
+  Future<void> _flushReceivedBytes(
+    String id,
+    _ActiveDownloadContext context,
+  ) async {
+    final bytes = context.unrecordedBytes;
+    if (bytes == 0) return;
+    context.unrecordedBytes = 0;
+    await _recordUsageAsync(id, bytes);
+  }
+
   int _nextTaskNumber = 0;
   final Set<String> _finalizingPaths = {};
   final Map<String, int> _networkRetryAttempts = {};
@@ -191,7 +227,8 @@ class DownloadManager extends ChangeNotifier {
         freeWindows: _settings.freeWindows,
         now: now,
       );
-      final netType = _cachedNetworkType == 'wifi'
+      final netType =
+          _cachedNetworkType == 'wifi' || _cachedNetworkType == 'ethernet'
           ? 'wifi'
           : (isFree ? 'free_mobile' : 'mobile');
 
@@ -201,8 +238,8 @@ class DownloadManager extends ChangeNotifier {
         networkType: netType,
         timestamp: now,
       );
-    } catch (e, st) {
-      debugPrint('recordUsageAsync error: $e\n$st');
+    } catch (e) {
+      debugPrint('Could not record download usage: ${e.runtimeType}');
     }
   }
 
@@ -488,7 +525,11 @@ class DownloadManager extends ChangeNotifier {
   void logEvent(String taskId, String level, String message) {
     final list = _taskLogs.putIfAbsent(taskId, () => []);
     list.add(
-      TaskLogEvent(timestamp: DateTime.now(), level: level, message: message),
+      TaskLogEvent(
+        timestamp: clock(),
+        level: level,
+        message: message.replaceAll(_urlsInDiagnostics, '[link]'),
+      ),
     );
     if (list.length > 200) {
       list.removeAt(0);
@@ -519,7 +560,11 @@ class DownloadManager extends ChangeNotifier {
   /// Initializes the manager and loads existing persisted tasks.
   Future<void> init({bool forceReload = false}) async {
     if (_isInitialized && !forceReload) return;
-    final loaded = await _repository.loadTasks();
+    final records = await _repository.loadTasks();
+    final loaded = <DownloadTask>[];
+    for (final task in records) {
+      loaded.add(await _recoverFinalization(task));
+    }
     _durableProgress.clear();
     _store.init(loaded);
     for (final task in loaded) {
@@ -532,6 +577,43 @@ class DownloadManager extends ChangeNotifier {
     _startBudgetTimer();
     _initNativeBridge();
     notifyListeners();
+  }
+
+  Future<DownloadTask> _recoverFinalization(DownloadTask task) async {
+    final path = task.options.finalizingPath;
+    if (path == null ||
+        task.status.isCompleted ||
+        task.totalBytes < 0 ||
+        task.segments.isEmpty ||
+        !task.segments.every((segment) => segment.isCompleted) ||
+        task.downloadedBytes != task.totalBytes) {
+      return task;
+    }
+    try {
+      final target = File(path);
+      if (!await target.exists() || await target.length() != task.totalBytes) {
+        return task;
+      }
+      if (task.checksumExpected case final expected?) {
+        final actual = await _integrityService.computeChecksum(
+          filePath: path,
+          algorithm: task.checksumAlgorithm ?? 'sha256',
+        );
+        if (!IntegrityService.verify(expected, actual)) return task;
+      }
+      final recovered = task.copyWith(
+        savePath: path,
+        fileName: p.basename(path),
+        status: DownloadStatus.completed,
+        completedAt: clock(),
+        options: task.options.withFinalizingPath(null),
+        clearPauseReason: true,
+      );
+      await _repository.saveTask(recovered);
+      return recovered;
+    } on FileSystemException {
+      return task;
+    }
   }
 
   /// Automatically re-queues and resumes tasks that were interrupted (in downloading state when process terminated).
@@ -567,6 +649,16 @@ class DownloadManager extends ChangeNotifier {
         _nativeEventSubscription = stream.listen((dynamic event) {
           if (event is Map) {
             // Android 15 dataSync 6-hour timeout event: pause all downloads cleanly
+            if (event['event'] == 'pauseAll') {
+              unawaited(pauseAll());
+              return;
+            }
+            if (event['event'] == 'cancelAll') {
+              for (final task in activeTasks) {
+                unawaited(cancelDownload(task.id));
+              }
+              return;
+            }
             if (event['event'] == 'onTimeout') {
               pauseAll();
               return;
@@ -575,7 +667,8 @@ class DownloadManager extends ChangeNotifier {
               _syncActiveDownloadsToNative(force: true);
               return;
             }
-            if (event['event'] == 'networkChanged') {
+            if (event['event'] == 'networkChanged' ||
+                event['event'] == 'chargingChanged') {
               evaluatePolicyAndWindows();
               return;
             }
@@ -601,11 +694,21 @@ class DownloadManager extends ChangeNotifier {
   /// Evaluates active and paused tasks against data budget and network policies.
   /// Auto-pauses tasks that are no longer allowed (e.g. WiFi-only on cellular or outside free window),
   /// and auto-resumes tasks that were paused by budget/network when conditions are met.
-  Future<void> evaluatePolicyAndWindows() async {
+  Future<void>? _policyCheck;
+
+  Future<void> evaluatePolicyAndWindows() {
+    return _policyCheck ??= _evaluatePolicyAndWindows().whenComplete(() {
+      _policyCheck = null;
+    });
+  }
+
+  Future<void> _evaluatePolicyAndWindows() async {
+    if (_isDisposed) return;
     final netType = await _budgetService.getNetworkType();
+    if (_isDisposed) return;
     _cachedNetworkType = netType;
     _lastNetworkTypeCheck = clock();
-    final isWifi = netType == 'wifi';
+    final isWifi = netType == 'wifi' || netType == 'ethernet';
     final now = clock();
 
     final downloading = tasks
@@ -614,6 +717,7 @@ class DownloadManager extends ChangeNotifier {
     for (final task in downloading) {
       final check = await _budgetService.checkAllowed(
         policy: task.networkPolicy,
+        chargingOnly: task.options.chargingOnly,
         settings: _settings,
         isWifiOverride: isWifi,
         now: now,
@@ -627,12 +731,15 @@ class DownloadManager extends ChangeNotifier {
         .where(
           (t) =>
               t.status == DownloadStatus.paused &&
-              (t.pauseReason == 'network' || t.pauseReason == 'budget'),
+              (t.pauseReason == 'network' ||
+                  t.pauseReason == 'budget' ||
+                  t.pauseReason == 'charging'),
         )
         .toList();
     for (final task in pausedForBudget) {
       final check = await _budgetService.checkAllowed(
         policy: task.networkPolicy,
+        chargingOnly: task.options.chargingOnly,
         settings: _settings,
         isWifiOverride: isWifi,
         now: now,
@@ -649,6 +756,7 @@ class DownloadManager extends ChangeNotifier {
     _budgetTimer?.cancel();
     _budgetTimer = null;
     final hasLimits =
+        (_settings.dailyBudgetBytes ?? 0) > 0 ||
         (_settings.monthlyBudgetBytes != null &&
             _settings.monthlyBudgetBytes! > 0) ||
         _settings.freeWindows.isNotEmpty;
@@ -664,66 +772,31 @@ class DownloadManager extends ChangeNotifier {
     String rawUrl, {
     Map<String, String>? headers,
   }) async {
-    final cleanUrl = rawUrl.trim();
-    if (cleanUrl.isEmpty) {
-      throw ArgumentError('URL cannot be empty');
-    }
-    final uri = Uri.tryParse(cleanUrl);
-    if (uri == null || (!uri.isScheme('http') && !uri.isScheme('https'))) {
-      throw ArgumentError('Invalid URL: scheme must be http or https');
-    }
-
-    HttpClient? client;
-    try {
-      client = _createHttpClient();
-      HttpClientRequest request;
-      try {
-        request = await client.headUrl(uri);
-      } catch (_) {
-        request = await client.getUrl(uri);
-        request.headers.set(HttpHeaders.rangeHeader, 'bytes=0-0');
-      }
-
-      request.headers.set(
-        HttpHeaders.userAgentHeader,
-        NetGetConstants.userAgent,
-      );
-      request.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
-      if (headers != null) {
-        headers.forEach((k, v) => request.headers.set(k, v));
-      }
-
-      final response = await request.close();
-      final cd = response.headers.value('content-disposition');
-      final parsedCd = NetGetUtils.parseContentDisposition(cd);
-      final fileName = parsedCd ?? NetGetUtils.extractFileNameFromUrl(cleanUrl);
-      final mime = response.headers.value(HttpHeaders.contentTypeHeader);
-      final category = NetGetUtils.classifyCategory(fileName, mime);
-      final acceptRanges = response.headers.value(
-        HttpHeaders.acceptRangesHeader,
-      );
-      final isResumable =
-          (acceptRanges?.toLowerCase() == 'bytes') ||
-          (response.statusCode == HttpStatus.partialContent);
-      final etag = response.headers.value(HttpHeaders.etagHeader);
-      final lastModified = response.headers.value(
-        HttpHeaders.lastModifiedHeader,
-      );
-      final len = response.contentLength;
-
-      return UrlAnalysisResult(
-        url: cleanUrl,
-        fileName: fileName,
-        totalBytes: len > 0 ? len : -1,
-        resumable: isResumable,
-        category: category,
-        etag: etag,
-        lastModified: lastModified,
-        mimeType: mime,
-      );
-    } finally {
-      client?.close(force: true);
-    }
+    final uri = DownloadHttpTransport.parseUrl(rawUrl);
+    if (uri == null) throw const FormatException('Invalid HTTP or HTTPS link');
+    final probe = await MultiConnectionDownloader(
+      id: 'probe',
+      uri: uri,
+      savePath: '',
+      clientFactory: _createHttpClient,
+      requestHeaders: headers ?? const {},
+    ).probeServer(maxRetries: 0);
+    final fileName =
+        probe.suggestedFileName ??
+        NetGetUtils.extractFileNameFromUrl(uri.toString());
+    return UrlAnalysisResult(
+      url: uri.toString(),
+      fileName: fileName,
+      totalBytes: probe.totalBytes,
+      resumable:
+          probe.isRangeSupported &&
+          (NetGetUtils.isStrongEtag(probe.etag) ||
+              (probe.lastModified?.isNotEmpty ?? false)),
+      category: NetGetUtils.classifyCategory(fileName, probe.contentType),
+      etag: probe.etag,
+      lastModified: probe.lastModified,
+      mimeType: probe.contentType,
+    );
   }
 
   /// Adds a new download URL with full desktop options.
@@ -743,17 +816,17 @@ class DownloadManager extends ChangeNotifier {
     NetworkPolicy? networkPolicy,
     List<String>? mirrors,
     String source = 'link',
+    String? expectedSha256,
+    int priority = 0,
+    int speedLimit = 0,
+    bool chargingOnly = false,
   }) async {
-    final cleanUrl = url.trim();
-    if (cleanUrl.isEmpty) {
-      throw ArgumentError('URL cannot be empty');
-    }
-
-    final uri = Uri.tryParse(cleanUrl);
-    if (uri == null || (!uri.isScheme('http') && !uri.isScheme('https'))) {
-      throw ArgumentError(
-        'Invalid URL scheme: only http and https are supported',
-      );
+    final uri = DownloadHttpTransport.parseUrl(url);
+    if (uri == null) throw const FormatException('Invalid HTTP or HTTPS link');
+    final cleanUrl = uri.toString();
+    final checksum = expectedSha256?.trim().toLowerCase();
+    if (checksum != null && !RegExp(r'^[a-f0-9]{64}$').hasMatch(checksum)) {
+      throw const FormatException('Expected a 64-character SHA-256 checksum');
     }
 
     final id =
@@ -802,6 +875,16 @@ class DownloadManager extends ChangeNotifier {
       etag: etag,
       lastModified: lastModified,
       referrer: referrer,
+      checksumExpected: checksum,
+      checksumAlgorithm: checksum == null ? null : 'sha256',
+      options: TransferOptions(
+        folder: subFolder?.trim().isNotEmpty == true
+            ? NetGetUtils.sanitizeFileName(subFolder!)
+            : null,
+        priority: priority.clamp(0, 2),
+        speedLimit: speedLimit.clamp(0, 100 * 1024 * 1024),
+        chargingOnly: chargingOnly,
+      ),
       queueName: queueName ?? NetGetConstants.defaultQueueName,
       segments: initialSegments,
       networkPolicy: networkPolicy ?? _settings.defaultNetworkPolicy,
@@ -835,107 +918,65 @@ class DownloadManager extends ChangeNotifier {
     String newUrl, {
     bool forceRestartIfMismatch = false,
   }) async {
-    final current = _store.getById(taskId);
-    if (current == null) {
-      throw Exception('Task not found');
-    }
-    final analysis = await analyzeUrl(newUrl);
-
-    final sizeMismatch =
-        current.totalBytes > 0 &&
-        analysis.totalBytes > 0 &&
-        current.totalBytes != analysis.totalBytes;
-
-    final etagMismatch =
-        current.etag != null &&
-        analysis.etag != null &&
-        current.etag!.isNotEmpty &&
-        analysis.etag!.isNotEmpty &&
-        current.etag != analysis.etag;
-
-    if (sizeMismatch || etagMismatch) {
-      if (!forceRestartIfMismatch) {
-        if (sizeMismatch) {
-          throw Exception(
-            'Size mismatch: Existing file is ${NetGetUtils.formatBytes(current.totalBytes)}, '
-            'but new link is ${NetGetUtils.formatBytes(analysis.totalBytes)}.',
-          );
-        } else {
-          throw Exception(
-            'ETag mismatch: Existing file ETag is "${current.etag}", but new link returned "${analysis.etag}". '
-            'The remote file has changed and cannot be safely resumed.',
-          );
-        }
+    return _serializeTaskCommand(taskId, () async {
+      final initial = _store.getById(taskId);
+      if (initial == null) throw StateError('Download not found');
+      if (initial.status.isActive || initial.status.isCompleted) {
+        throw StateError('Pause the download before updating its link');
       }
-      try {
-        final f = File(current.savePath);
-        if (await f.exists()) {
-          final raf = await f.open(mode: FileMode.write);
-          await raf.truncate(0);
-          await raf.close();
-        }
-      } catch (_) {}
-      _store.update(
-        taskId,
-        (t) => t.copyWith(
-          url: newUrl.trim(),
-          totalBytes: analysis.totalBytes > 0
-              ? analysis.totalBytes
-              : t.totalBytes,
-          downloadedBytes: 0,
-          segments: [],
-          etag: analysis.etag,
-          lastModified: analysis.lastModified,
-          clearPauseReason: true,
-          clearError: true,
-          status: DownloadStatus.queued,
-        ),
-        notifyAggregate: true,
-      );
-    } else {
-      // Strict Last-Modified check if provided by both
-      if (current.lastModified != null &&
-          analysis.lastModified != null &&
-          current.lastModified!.isNotEmpty &&
-          analysis.lastModified!.isNotEmpty &&
-          current.lastModified != analysis.lastModified) {
-        if (!forceRestartIfMismatch) {
-          throw Exception(
-            'Last-Modified mismatch: Existing file timestamp is "${current.lastModified}", '
-            'but new link returned "${analysis.lastModified}".',
-          );
-        }
-      }
-
-      // Verify resume support
-      if (current.resumable && !analysis.resumable && !forceRestartIfMismatch) {
-        throw Exception(
-          'Resume unsupported: The new link does not support HTTP Range requests for partial downloads.',
+      final analysis = await analyzeUrl(newUrl);
+      final current = _withDurableProgress(initial);
+      final oldUri = DownloadHttpTransport.parseUrl(current.url);
+      final newUri = Uri.parse(analysis.url);
+      final sizeMismatch =
+          current.totalBytes > 0 &&
+          analysis.totalBytes > 0 &&
+          current.totalBytes != analysis.totalBytes;
+      final etagMismatch =
+          current.etag != null &&
+          analysis.etag != null &&
+          current.etag != analysis.etag;
+      final sameResource =
+          oldUri != null &&
+          DownloadHttpTransport.sameOrigin(oldUri, newUri) &&
+          oldUri.path == newUri.path;
+      final matchingValidator = NetGetUtils.isStrongEtag(current.etag)
+          ? current.etag == analysis.etag
+          : current.lastModified != null &&
+                current.lastModified == analysis.lastModified;
+      final unsafeResume =
+          current.downloadedBytes > 0 &&
+          (!matchingValidator || !analysis.resumable || !sameResource);
+      final needsRestart = sizeMismatch || etagMismatch || unsafeResume;
+      if (needsRestart && !forceRestartIfMismatch) {
+        throw StateError(
+          sizeMismatch
+              ? 'Size mismatch: the new link points to a file with a different size'
+              : 'The new link cannot safely resume this file. Restart from zero to use it.',
         );
       }
+      if (needsRestart) _durableProgress.remove(taskId);
 
       _store.update(
         taskId,
         (t) => t.copyWith(
-          url: newUrl.trim(),
-          totalBytes: analysis.totalBytes > 0
-              ? analysis.totalBytes
-              : t.totalBytes,
-          etag: t.downloadedBytes > 0 ? t.etag : analysis.etag,
-          lastModified: t.downloadedBytes > 0
-              ? t.lastModified
-              : analysis.lastModified,
+          url: analysis.url,
+          totalBytes: analysis.totalBytes,
+          downloadedBytes: needsRestart ? 0 : current.downloadedBytes,
+          segments: needsRestart ? [] : current.segments,
+          etag: analysis.etag,
+          lastModified: analysis.lastModified,
+          resumable: analysis.resumable,
           clearPauseReason: true,
           clearError: true,
           status: DownloadStatus.queued,
         ),
         notifyAggregate: true,
       );
-    }
-
-    logEvent(taskId, 'INFO', 'Download URL refreshed: $newUrl');
-    await saveImmediate();
-    _processQueue();
+      logEvent(taskId, 'INFO', 'Download link updated');
+      await saveImmediate();
+      _processQueue();
+    });
   }
 
   /// Adds a mirror URL to an existing task.
@@ -1002,19 +1043,22 @@ class DownloadManager extends ChangeNotifier {
 
   /// Opens a URL in external web browser.
   Future<void> openInBrowser(String url) async {
-    final clean = url.trim();
-    if (clean.isEmpty) return;
-    await _invokeNative('openBrowser', {'url': clean});
+    final safeUrl = DownloadHttpTransport.parseUrl(url);
+    if (safeUrl != null)
+      await _invokeNative('openBrowser', {'url': safeUrl.toString()});
   }
 
   /// Restarts download from scratch (deletes partial file).
-  Future<void> reDownload(String taskId) async {
+  Future<void> reDownload(String taskId) =>
+      _serializeTaskCommand(taskId, () => _reDownload(taskId));
+
+  Future<void> _reDownload(String taskId) async {
     _networkRetryTimers.remove(taskId)?.cancel();
     final task = _store.getById(taskId);
     if (task == null) return;
 
     if (task.status.isActive) {
-      await cancelDownload(taskId, deleteFile: true);
+      await _cancelDownload(taskId, deleteFile: true);
     } else {
       try {
         final f = File(task.savePath);
@@ -1079,45 +1123,42 @@ class DownloadManager extends ChangeNotifier {
   }
 
   /// Pauses an active downloading task.
-  Future<void> pauseDownload(String id, {String? reason}) async {
+  Future<void> pauseDownload(String id, {String? reason}) =>
+      _serializeTaskCommand(id, () => _pauseDownload(id, reason: reason));
+
+  Future<void> _pauseDownload(String id, {String? reason}) async {
     _networkRetryTimers.remove(id)?.cancel();
     final task = _store.getById(id);
-    if (task == null) return;
-
-    if (task.status != DownloadStatus.downloading &&
-        task.status != DownloadStatus.queued &&
-        task.status != DownloadStatus.paused) {
+    if (task == null || (!task.status.isActive && !task.status.isPaused))
+      return;
+    final ctx = _activeContexts[id];
+    if (ctx?.isFinalizing ?? false) {
+      await _transfers[id]?.future;
       return;
     }
-
-    final ctx = _activeContexts[id];
-    if (ctx != null) {
-      ctx.isPaused = true;
-      if (ctx.multiDownloader != null) {
-        await ctx.multiDownloader!.pause();
-      }
-      try {
-        await ctx.subscription?.cancel();
-        await ctx.sink?.flush();
-        await ctx.sink?.close();
-        ctx.request?.abort();
-      } catch (_) {}
-      _activeContexts.remove(id);
-    }
-
-    _taskBaseElapsedSeconds[id] = task.elapsedSeconds;
-    _taskStartTimes.remove(id);
-
+    if (ctx != null) ctx.isPaused = true;
+    // Change state before waiting for the engine so a pending policy check
+    // cannot start the transfer during the pause.
     _store.update(
       id,
       (t) => t.copyWith(
         status: DownloadStatus.paused,
-        speedBytesPerSec: 0.0,
+        speedBytesPerSec: 0,
         pauseReason: reason,
-        clearPauseReason: reason == null,
       ),
       notifyAggregate: true,
     );
+    try {
+      await ctx?.multiDownloader?.pause();
+    } on FileSystemException {
+      logEvent(id, 'WARN', 'Could not flush all bytes while pausing');
+    } on DiskSpaceException {
+      logEvent(id, 'WARN', 'Could not flush all bytes while pausing');
+    }
+    await _transfers[id]?.future;
+
+    _taskBaseElapsedSeconds[id] = task.elapsedSeconds;
+    _taskStartTimes.remove(id);
 
     logEvent(
       id,
@@ -1131,7 +1172,10 @@ class DownloadManager extends ChangeNotifier {
   }
 
   /// Resumes a paused or failed task.
-  Future<void> resumeDownload(String id) async {
+  Future<void> resumeDownload(String id) =>
+      _serializeTaskCommand(id, () => _resumeDownload(id));
+
+  Future<void> _resumeDownload(String id) async {
     _networkRetryTimers.remove(id)?.cancel();
     final task = _store.getById(id);
     if (task == null) return;
@@ -1174,25 +1218,29 @@ class DownloadManager extends ChangeNotifier {
   }
 
   /// Cancels an active or queued download.
-  Future<void> cancelDownload(String id, {bool deleteFile = false}) async {
+  Future<void> cancelDownload(String id, {bool deleteFile = false}) =>
+      _serializeTaskCommand(
+        id,
+        () => _cancelDownload(id, deleteFile: deleteFile),
+      );
+
+  Future<void> _cancelDownload(String id, {bool deleteFile = false}) async {
     _networkRetryTimers.remove(id)?.cancel();
     final task = _store.getById(id);
-    if (task == null) return;
-
+    if (task == null || task.status.isCompleted) return;
     final ctx = _activeContexts[id];
-    if (ctx != null) {
-      ctx.isCancelled = true;
-      if (ctx.multiDownloader != null) {
-        await ctx.multiDownloader!.cancel();
-      }
-      try {
-        await ctx.subscription?.cancel();
-        await ctx.sink?.flush();
-        await ctx.sink?.close();
-        ctx.request?.abort();
-      } catch (_) {}
-      _activeContexts.remove(id);
+    if (ctx?.isFinalizing ?? false) {
+      await _transfers[id]?.future;
+      return;
     }
+    if (ctx != null) ctx.isCancelled = true;
+    _store.update(
+      id,
+      (t) => t.copyWith(status: DownloadStatus.cancelled, speedBytesPerSec: 0),
+      notifyAggregate: true,
+    );
+    await ctx?.multiDownloader?.cancel();
+    await _transfers[id]?.future;
 
     if (deleteFile && task.savePath.isNotEmpty) {
       try {
@@ -1212,6 +1260,7 @@ class DownloadManager extends ChangeNotifier {
         status: DownloadStatus.cancelled,
         speedBytesPerSec: 0.0,
         downloadedBytes: deleteFile ? 0 : t.downloadedBytes,
+        segments: deleteFile ? [] : t.segments,
       ),
       notifyAggregate: true,
     );
@@ -1225,13 +1274,16 @@ class DownloadManager extends ChangeNotifier {
   }
 
   /// Deletes a task from history, optionally deleting the file from storage.
-  Future<void> deleteTask(String id, {bool deleteFile = false}) async {
+  Future<void> deleteTask(String id, {bool deleteFile = false}) =>
+      _serializeTaskCommand(id, () => _deleteTask(id, deleteFile: deleteFile));
+
+  Future<void> _deleteTask(String id, {bool deleteFile = false}) async {
     _networkRetryTimers.remove(id)?.cancel();
     final task = _store.getById(id);
     if (task == null) return;
 
     if (task.status.isActive) {
-      await cancelDownload(id, deleteFile: deleteFile);
+      await _cancelDownload(id, deleteFile: deleteFile);
     } else if (deleteFile && task.savePath.isNotEmpty) {
       try {
         final file = File(task.savePath);
@@ -1428,6 +1480,10 @@ class DownloadManager extends ChangeNotifier {
       t.cancel();
     }
     _networkRetryTimers.clear();
+    for (final context in _activeContexts.values) {
+      context.isCancelled = true;
+      unawaited(context.multiDownloader?.cancel());
+    }
     _store.dispose();
     _nativeEventSubscription?.cancel();
     _nativeEventSubscription = null;
@@ -1443,25 +1499,26 @@ class DownloadManager extends ChangeNotifier {
 
   /// Checks queue and starts pending downloads if under max concurrency limit.
   void _processQueue() {
-    final downloadingCount = tasks
-        .where((t) => t.status == DownloadStatus.downloading)
-        .length;
-
-    final availableSlots = _settings.maxConcurrent - downloadingCount;
+    final availableSlots = _settings.maxConcurrent - _transfers.length;
     if (_isDisposed) return;
     if (availableSlots <= 0) return;
 
-    final queuedTasks = tasks
-        .where(
-          (t) =>
-              t.status == DownloadStatus.queued &&
-              !_startingTasks.contains(t.id) &&
-              (_activeQueues[t.queueName] ?? true),
-        )
-        .take(availableSlots)
-        .toList();
-
-    for (final task in queuedTasks) {
+    final queuedTasks =
+        tasks
+            .where(
+              (t) =>
+                  t.status == DownloadStatus.queued &&
+                  !_transfers.containsKey(t.id) &&
+                  (_activeQueues[t.queueName] ?? true),
+            )
+            .toList()
+          ..sort((a, b) {
+            final priority = b.options.priority.compareTo(a.options.priority);
+            return priority == 0
+                ? a.createdAt.compareTo(b.createdAt)
+                : priority;
+          });
+    for (final task in queuedTasks.take(availableSlots)) {
       _startDownloading(task.id);
     }
   }
@@ -1470,26 +1527,18 @@ class DownloadManager extends ChangeNotifier {
     if (_clientFactory != null) {
       return _clientFactory();
     }
-    final client = HttpClient()
+    return HttpClient()
       ..autoUncompress = false
       ..connectionTimeout = NetGetConstants.connectTimeout;
-    if (kDebugMode &&
-        Platform.environment.containsKey('NETGET_ACCEPT_BAD_CERTS')) {
-      // ignore: avoid_print
-      print(
-        '[SECURITY WARNING] Insecure badCertificateCallback enabled by environment flag',
-      );
-      client.badCertificateCallback = ((cert, host, port) => true);
-    }
-    return client;
   }
 
   Future<void> _startDownloading(String taskId) async {
-    if (_startingTasks.contains(taskId)) return;
-    _startingTasks.add(taskId);
+    if (_transfers.containsKey(taskId)) return;
+    final finished = Completer<void>();
+    _transfers[taskId] = finished;
     try {
       final task = _store.getById(taskId);
-      if (task == null || task.status == DownloadStatus.downloading) return;
+      if (task == null || task.status != DownloadStatus.queued) return;
 
       _durableProgress.putIfAbsent(taskId, () => task);
       final currentTask = _store.update(
@@ -1508,6 +1557,7 @@ class DownloadManager extends ChangeNotifier {
       );
 
       final check = await _budgetService.checkAllowed(
+        chargingOnly: currentTask.options.chargingOnly,
         policy: currentTask.networkPolicy,
         settings: _settings,
         now: clock(),
@@ -1555,9 +1605,14 @@ class DownloadManager extends ChangeNotifier {
           savePath: currentTask.savePath,
           connectionCount: currentTask.connectionCount,
           tokenBucket: _bandwidthBucket,
+          taskTokenBucket: currentTask.options.speedLimit == 0
+              ? null
+              : TokenBucket(targetBytesPerSec: currentTask.options.speedLimit),
           etag: currentTask.etag,
           lastModified: currentTask.lastModified,
           expectedFileName: currentTask.fileName,
+          maxRetries: _settings.retryLimit,
+          onBytesReceived: (bytes) => ctx.unrecordedBytes += bytes,
           initialSegments: currentTask.segments,
           clientFactory: () => _createHttpClient(),
           onProgress: (downloaded, total, speed, segs) {
@@ -1567,6 +1622,7 @@ class DownloadManager extends ChangeNotifier {
               totalBytes: total,
               speedBytesPerSec: speed,
               segments: segs,
+              accountProgress: false,
             );
           },
           onCheckpoint: (segs) async {
@@ -1583,6 +1639,11 @@ class DownloadManager extends ChangeNotifier {
               etag: multiDownloader.etag,
               lastModified: multiDownloader.lastModified,
             );
+            await _flushReceivedBytes(taskId, ctx);
+            if ((_settings.dailyBudgetBytes ?? 0) > 0 ||
+                (_settings.monthlyBudgetBytes ?? 0) > 0) {
+              unawaited(evaluatePolicyAndWindows());
+            }
             if (segs.isEmpty) {
               _store.update(
                 taskId,
@@ -1601,6 +1662,7 @@ class DownloadManager extends ChangeNotifier {
         ctx.multiDownloader = multiDownloader;
 
         await multiDownloader.start();
+        await _flushReceivedBytes(taskId, ctx);
         if (ctx.isPaused ||
             ctx.isCancelled ||
             multiDownloader.isPaused ||
@@ -1612,8 +1674,15 @@ class DownloadManager extends ChangeNotifier {
         final currentDownloading = _store.getById(taskId);
         if (currentDownloading != null &&
             currentDownloading.status == DownloadStatus.downloading) {
+          ctx.isFinalizing = true;
           final expected = currentDownloading.checksumExpected;
           if (expected != null && expected.isNotEmpty) {
+            _store.update(
+              taskId,
+              (t) => t.copyWith(pauseReason: 'verifying', speedBytesPerSec: 0),
+              notifyAggregate: true,
+              persist: false,
+            );
             final algorithm = currentDownloading.checksumAlgorithm ?? 'sha256';
             final checksum = await _integrityService.computeChecksum(
               filePath: currentDownloading.savePath,
@@ -1648,12 +1717,20 @@ class DownloadManager extends ChangeNotifier {
           if (finalSavePath.endsWith('.part')) {
             final targetDir = await _storageService.getPublicDownloadDirectory(
               category: currentDownloading.category,
+              subFolder: currentDownloading.options.folder,
             );
             final targetPath = await _reserveFinalPath(
               targetDir.path,
               multiDownloader.suggestedFileName ?? currentDownloading.fileName,
             );
             try {
+              _store.update(
+                taskId,
+                (t) => t.copyWith(
+                  options: t.options.withFinalizingPath(targetPath),
+                ),
+              );
+              await saveImmediate();
               finalSavePath = await _storageService.finalizeDownload(
                 partFilePath: currentDownloading.savePath,
                 targetFilePath: targetPath,
@@ -1671,6 +1748,8 @@ class DownloadManager extends ChangeNotifier {
             taskId,
             (t) => t.copyWith(
               status: DownloadStatus.completed,
+              clearPauseReason: true,
+              options: t.options.withFinalizingPath(null),
               fileName: updatedFileName,
               savePath: finalSavePath,
               downloadedBytes: multiDownloader.totalBytes > 0
@@ -1693,11 +1772,7 @@ class DownloadManager extends ChangeNotifier {
           if (expected == null || expected.isEmpty) {
             unawaited(_verifyTaskIntegrityOnCompletion(completedTask));
           }
-          final durationSec = completedTask.completedAt != null
-              ? completedTask.completedAt!
-                    .difference(completedTask.createdAt)
-                    .inSeconds
-              : 0;
+          final durationSec = completedTask.elapsedSeconds;
           final avgSpeed = durationSec > 0
               ? (completedTask.downloadedBytes / durationSec).round()
               : 0;
@@ -1720,7 +1795,7 @@ class DownloadManager extends ChangeNotifier {
         _processQueue();
         return;
       } catch (e) {
-        _activeContexts.remove(taskId);
+        await _flushReceivedBytes(taskId, ctx);
 
         if (ctx.isPaused || ctx.isCancelled) {
           return;
@@ -1779,6 +1854,7 @@ class DownloadManager extends ChangeNotifier {
         final currentT = _store.getById(taskId);
         if (currentT != null && currentT.mirrors.isNotEmpty) {
           final workingMirror = await _findWorkingMirror(currentT);
+          if (ctx.isPaused || ctx.isCancelled) return;
           if (workingMirror != null) {
             final updatedMirrors = List<String>.from(currentT.mirrors)
               ..remove(workingMirror);
@@ -1804,7 +1880,6 @@ class DownloadManager extends ChangeNotifier {
               'Failover: transparently switched to mirror $workingMirror',
             );
             await saveImmediate();
-            _startingTasks.remove(taskId);
             _processQueue();
             return;
           }
@@ -1847,6 +1922,7 @@ class DownloadManager extends ChangeNotifier {
             (t) => t.copyWith(
               status: DownloadStatus.failed,
               errorMessage: cleanMsg,
+              pauseReason: failureCode.name,
               speedBytesPerSec: 0.0,
             ),
             notifyAggregate: true,
@@ -1873,7 +1949,9 @@ class DownloadManager extends ChangeNotifier {
         _processQueue();
       }
     } finally {
-      _startingTasks.remove(taskId);
+      _activeContexts.remove(taskId);
+      finished.complete();
+      _transfers.remove(taskId);
       _processQueue();
     }
   }
@@ -1881,7 +1959,7 @@ class DownloadManager extends ChangeNotifier {
   void _scheduleNetworkRetry(String taskId) {
     _networkRetryTimers[taskId]?.cancel();
     final attempt = _networkRetryAttempts[taskId] ?? 0;
-    if (attempt >= 3) return;
+    if (attempt >= _settings.retryLimit) return;
     _networkRetryAttempts[taskId] = attempt + 1;
     _networkRetryTimers[taskId] = Timer(Duration(seconds: 5 << attempt), () {
       _networkRetryTimers.remove(taskId);

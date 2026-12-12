@@ -196,13 +196,28 @@ class NotificationHelper(private val context: Context) {
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
-            .setColor(0xFF1D5CC9.toInt())
+            .setColor(0xFF087F65.toInt())
             .setPriority(NotificationCompat.PRIORITY_LOW)
 
         if (!subText.isNullOrEmpty()) {
             builder.setSubText(subText)
         }
 
+        if (activeCount > 0) {
+            val pauseLabel = context.getString(R.string.notification_action_pause)
+            val cancelLabel = context.getString(R.string.notification_action_cancel)
+            for ((action, label, icon) in listOf(
+                Triple(ACTION_PAUSE, pauseLabel, android.R.drawable.ic_media_pause),
+                Triple(ACTION_CANCEL, cancelLabel, android.R.drawable.ic_menu_close_clear_cancel)
+            )) {
+                val command = Intent(context, DownloadService::class.java).setAction(action)
+                val pending = PendingIntent.getService(
+                    context, action.hashCode(), command,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                builder.addAction(icon, label, pending)
+            }
+        }
         return builder.build()
     }
 
@@ -301,7 +316,7 @@ class NotificationHelper(private val context: Context) {
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
-            .setColor(0xFF1D5CC9.toInt())
+            .setColor(0xFF087F65.toInt())
             .addAction(toggleAction)
             .addAction(cancelAction)
             .setPriority(NotificationCompat.PRIORITY_LOW)

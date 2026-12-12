@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import '../core/constants.dart';
+import '../core/utils.dart';
 
 /// Manages the two-stage download storage architecture (ADR 002).
 ///
@@ -57,6 +58,7 @@ class StorageService {
   Future<Directory> getPublicDownloadDirectory({
     required DownloadCategory category,
     String? customFolderPath,
+    String? subFolder,
   }) async {
     if (customFolderPath != null && customFolderPath.trim().isNotEmpty) {
       final customDir = Directory(customFolderPath.trim());
@@ -81,7 +83,9 @@ class StorageService {
           (await getApplicationDocumentsDirectory());
     }
 
-    final categoryDirName = category.folderName;
+    final categoryDirName = subFolder == null
+        ? category.folderName
+        : NetGetUtils.sanitizeFileName(subFolder);
     final targetDir = Directory(
       p.join(baseDownloads.path, 'NetGet', categoryDirName),
     );

@@ -3,6 +3,7 @@ import '../core/segment_planner.dart';
 import '../core/utils.dart';
 import 'data_budget.dart';
 import 'download_status.dart';
+import 'transfer_options.dart';
 
 /// Represents a single logged event in the download's history ring buffer.
 class TaskLogEvent {
@@ -68,6 +69,7 @@ class DownloadTask {
   final List<String> mirrors;
   final int interruptionsRecovered;
   final int bytesPreservedByResume;
+  final TransferOptions options;
 
   const DownloadTask({
     required this.id,
@@ -101,6 +103,7 @@ class DownloadTask {
     this.mirrors = const [],
     this.interruptionsRecovered = 0,
     this.bytesPreservedByResume = 0,
+    this.options = const TransferOptions(),
   });
 
   /// Progress fraction from 0.0 to 1.0, or null if total size is unknown.
@@ -192,6 +195,7 @@ class DownloadTask {
     List<String>? mirrors,
     int? interruptionsRecovered,
     int? bytesPreservedByResume,
+    TransferOptions? options,
   }) {
     final String? resolvedErrorMessage;
     if (clearError) {
@@ -314,6 +318,7 @@ class DownloadTask {
           interruptionsRecovered ?? this.interruptionsRecovered,
       bytesPreservedByResume:
           bytesPreservedByResume ?? this.bytesPreservedByResume,
+      options: options ?? this.options,
     );
   }
 
@@ -348,6 +353,7 @@ class DownloadTask {
       'mirrors': mirrors,
       'interruptionsRecovered': interruptionsRecovered,
       'bytesPreservedByResume': bytesPreservedByResume,
+      'options': options.toJson(),
     };
   }
 
@@ -414,6 +420,7 @@ class DownloadTask {
           const [],
       interruptionsRecovered: json['interruptionsRecovered'] as int? ?? 0,
       bytesPreservedByResume: json['bytesPreservedByResume'] as int? ?? 0,
+      options: TransferOptions.fromJson(json['options']),
     );
   }
 
@@ -439,6 +446,7 @@ class DownloadTask {
         other.lastModified == lastModified &&
         other.referrer == referrer &&
         other.queueName == queueName &&
+        other.options == options &&
         other.elapsedSeconds == elapsedSeconds &&
         other.rev == rev &&
         other.checksumExpected == checksumExpected &&

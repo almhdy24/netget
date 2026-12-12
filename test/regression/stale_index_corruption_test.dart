@@ -117,6 +117,8 @@ class _ControlledHttpClient implements HttpClient {
 }
 
 class _ControlledHttpRequest implements HttpClientRequest {
+  @override
+  bool followRedirects = true;
   final Future<HttpClientResponse> Function() onClose;
   _ControlledHttpRequest({required this.onClose});
 

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'download_http_transport.dart';
 
 class SidecarResult {
   final String checksum;
@@ -58,6 +59,8 @@ class IntegrityService {
   /// Probes for sidecar checksum files (`<url>.sha256`, `<url>.md5`, `<url>.sha1`).
   /// If found, parses the checksum string and detected algorithm.
   Future<SidecarResult?> probeSidecarChecksum(String downloadUrl) async {
+    final original = DownloadHttpTransport.parseUrl(downloadUrl);
+    if (original == null) return null;
     final client = _createClient();
     final candidates = [
       {'ext': '.sha256', 'alg': 'sha256', 'len': 64},
@@ -71,22 +74,42 @@ class IntegrityService {
         final alg = candidate['alg'] as String;
         final hexLen = candidate['len'] as int;
 
-        final sidecarUri = Uri.parse('$downloadUrl$ext');
+        final sidecarUri = Uri(
+          scheme: original.scheme,
+          host: original.host,
+          port: original.hasPort ? original.port : null,
+          pathSegments: [
+            if (original.pathSegments.isNotEmpty)
+              ...original.pathSegments.take(original.pathSegments.length - 1),
+            '${original.pathSegments.isEmpty ? '' : original.pathSegments.last}$ext',
+          ],
+        );
         try {
-          final req = await client.getUrl(sidecarUri);
-          final resp = await req.close();
-          if (resp.statusCode == 200) {
-            final content = await utf8.decoder.bind(resp).join();
-            if (content.length < 2048) {
-              final hexPattern = RegExp('\\b[a-fA-F0-9]{$hexLen}\\b');
-              final match = hexPattern.firstMatch(content);
-              if (match != null) {
-                return SidecarResult(
-                  checksum: match.group(0)!.toLowerCase(),
-                  algorithm: alg,
-                );
-              }
+          final result = await DownloadHttpTransport.get(client, sidecarUri);
+          final response = result.response;
+          if (response.statusCode != HttpStatus.ok ||
+              response.contentLength > 2048) {
+            await response.listen(null).cancel();
+            continue;
+          }
+          final bytes = <int>[];
+          await for (final chunk in response.timeout(
+            const Duration(seconds: 8),
+          )) {
+            if (chunk.length > 2048 - bytes.length) {
+              bytes.clear();
+              break;
             }
+            bytes.addAll(chunk);
+          }
+          final content = utf8.decode(bytes);
+          final hexPattern = RegExp('\\b[a-fA-F0-9]{$hexLen}\\b');
+          final match = hexPattern.firstMatch(content);
+          if (match != null) {
+            return SidecarResult(
+              checksum: match.group(0)!.toLowerCase(),
+              algorithm: alg,
+            );
           }
         } catch (_) {
           // Continue trying other candidates

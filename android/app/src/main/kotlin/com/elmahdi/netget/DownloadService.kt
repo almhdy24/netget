@@ -1,15 +1,17 @@
 package com.elmahdi.netget
 
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import android.net.NetworkRequest
 import android.os.Binder
 import android.os.Build
 import android.os.IBinder
+import androidx.core.content.ContextCompat
 
 class DownloadService : Service() {
 
@@ -28,22 +30,32 @@ class DownloadService : Service() {
     // Throttled UI event callback
     var onUpdateListener: ((Map<String, Any>) -> Unit)? = null
 
-    // Global speed limiter (Token Bucket)
-    var globalSpeedLimitBytesPerSec = 0L // 0 = unlimited
-
     // Network callback for auto-resume
     private var connectivityManager: ConnectivityManager? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private val chargingReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            onUpdateListener?.invoke(mapOf("event" to "chargingChanged"))
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
         notificationHelper = NotificationHelper(this)
         registerNetworkCallback()
+        val filter = IntentFilter(Intent.ACTION_POWER_CONNECTED).apply {
+            addAction(Intent.ACTION_POWER_DISCONNECTED)
+        }
+        ContextCompat.registerReceiver(this, chargingReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
     override fun onBind(intent: Intent?): IBinder = binder
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            NotificationHelper.ACTION_PAUSE -> onUpdateListener?.invoke(mapOf("event" to "pauseAll"))
+            NotificationHelper.ACTION_CANCEL -> onUpdateListener?.invoke(mapOf("event" to "cancelAll"))
+        }
         // The cached Dart engine owns transfers. Recovery after process death
         // happens when the user opens NetGet and its database is loaded.
         return START_NOT_STICKY
@@ -95,12 +107,12 @@ class DownloadService : Service() {
     private fun registerNetworkCallback() {
         try {
             connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-            val request = NetworkRequest.Builder()
-                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                .build()
-
             networkCallback = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
+                    onUpdateListener?.invoke(mapOf("event" to "networkChanged"))
+                }
+
+                override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
                     onUpdateListener?.invoke(mapOf("event" to "networkChanged"))
                 }
 
@@ -108,7 +120,7 @@ class DownloadService : Service() {
                     onUpdateListener?.invoke(mapOf("event" to "networkChanged"))
                 }
             }
-            connectivityManager?.registerNetworkCallback(request, networkCallback!!)
+            connectivityManager?.registerDefaultNetworkCallback(networkCallback!!)
         } catch (_: Exception) {}
     }
 
@@ -157,6 +169,7 @@ class DownloadService : Service() {
     }
 
     override fun onDestroy() {
+        runCatching { unregisterReceiver(chargingReceiver) }
         notificationHelper.releaseSoundPool()
         networkCallback?.let { runCatching { connectivityManager?.unregisterNetworkCallback(it) } }
         super.onDestroy()

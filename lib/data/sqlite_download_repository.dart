@@ -10,6 +10,7 @@ import '../core/utils.dart';
 import '../models/data_budget.dart';
 import '../models/download_status.dart';
 import '../models/download_task.dart';
+import '../models/transfer_options.dart';
 import 'download_repository.dart';
 
 /// SQLite-backed task repository.
@@ -49,7 +50,18 @@ class SqliteDownloadRepository implements DownloadRepository {
 
     return await openDatabase(
       path,
-      version: 1,
+      version: 2,
+      onConfigure: (db) async {
+        await db.execute('PRAGMA foreign_keys = ON');
+        await db.rawQuery('PRAGMA journal_mode = WAL');
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await db.execute(
+            "ALTER TABLE tasks ADD COLUMN transfer_options TEXT NOT NULL DEFAULT '{}'",
+          );
+        }
+      },
       onCreate: (db, version) async {
         await _createTables(db);
         await _migrateFromJsonIfExists(db);
@@ -109,7 +121,8 @@ class SqliteDownloadRepository implements DownloadRepository {
         network_policy TEXT NOT NULL DEFAULT 'anyNetwork',
         mirrors TEXT,
         interruptions_recovered INTEGER NOT NULL DEFAULT 0,
-        bytes_preserved_by_resume INTEGER NOT NULL DEFAULT 0
+        bytes_preserved_by_resume INTEGER NOT NULL DEFAULT 0,
+        transfer_options TEXT NOT NULL DEFAULT '{}'
       )
     ''');
 
@@ -240,8 +253,10 @@ class SqliteDownloadRepository implements DownloadRepository {
       'mirrors': jsonEncode(task.mirrors),
       'interruptions_recovered': task.interruptionsRecovered,
       'bytes_preserved_by_resume': task.bytesPreservedByResume,
+      'transfer_options': jsonEncode(task.options.toJson()),
     }, conflictAlgorithm: ConflictAlgorithm.replace);
 
+    await db.delete('segments', where: 'task_id = ?', whereArgs: [task.id]);
     if (task.segments.isNotEmpty) {
       final now = DateTime.now().toIso8601String();
       for (final s in task.segments) {
@@ -341,6 +356,9 @@ class SqliteDownloadRepository implements DownloadRepository {
         interruptionsRecovered: row['interruptions_recovered'] as int? ?? 0,
         bytesPreservedByResume: row['bytes_preserved_by_resume'] as int? ?? 0,
         segments: segmentsByTaskId[id] ?? const [],
+        options: TransferOptions.fromJson(
+          jsonDecode(row['transfer_options'] as String? ?? '{}'),
+        ),
       );
       tasks.add(task);
     }

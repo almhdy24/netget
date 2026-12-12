@@ -28,6 +28,34 @@ void main() {
   });
 
   test(
+    'Upgrading an existing database keeps tasks and initializes transfer options',
+    () async {
+      final repo = SqliteDownloadRepository(customDbPath: dbPath);
+      final task = DownloadTask(
+        id: 'existing',
+        url: 'https://example.com/file',
+        fileName: 'file',
+        savePath: '/downloads/existing.part',
+        createdAt: DateTime(2026),
+        status: DownloadStatus.paused,
+      );
+      await repo.saveTask(task);
+      final db = await repo.database;
+      await db.execute('ALTER TABLE tasks DROP COLUMN transfer_options');
+      await db.setVersion(1);
+      await repo.close();
+
+      final upgraded = SqliteDownloadRepository(customDbPath: dbPath);
+      addTearDown(upgraded.close);
+      final restored = (await upgraded.loadTasks()).single;
+      expect(restored.id, task.id);
+      expect(restored.savePath, task.savePath);
+      expect(restored.options.priority, 0);
+      expect(restored.options.chargingOnly, isFalse);
+    },
+  );
+
+  test(
     'SqliteDownloadRepository saves, loads, updates, and deletes tasks with segments',
     () async {
       final repo = SqliteDownloadRepository(customDbPath: dbPath);
