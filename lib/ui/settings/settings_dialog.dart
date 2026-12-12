@@ -332,8 +332,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             subtitle: Text(
               _label(
-                'Sends usage and performance metrics with a generated installation ID. Download links and filenames are excluded.',
-                'يرسل مقاييس الاستخدام والأداء مع معرّف تثبيت. لا تُرسل روابط التنزيل أو أسماء الملفات.',
+                'Sends usage, performance, and diagnostic events to AlmHdy Analytics using generated installation and session IDs. Download links and filenames are excluded.',
+                'يرسل أحداث الاستخدام والأداء والتشخيص إلى خدمة AlmHdy Analytics مع معرّفات للتثبيت والجلسة. لا تُرسل روابط التنزيل أو أسماء الملفات.',
               ),
             ),
             value: settings.analyticsEnabled,
@@ -342,6 +342,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
               await AnalyticsService.setEnabled(value);
             },
           ),
+          if (manager != null)
+            ListTile(
+              leading: const Icon(Icons.privacy_tip_outlined),
+              title: Text(_label('Privacy policy', 'سياسة الخصوصية')),
+              onTap: () => manager.openInBrowser(
+                'https://almhdy24.com/products/netget/privacy.html',
+              ),
+            ),
         ];
       case _Section.diagnostics:
         return [
