@@ -755,7 +755,7 @@ class DownloadCard extends StatelessWidget {
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
-                          currentTask.errorMessage!,
+                          _errorText(context, currentTask),
                           style: TextStyle(
                             fontSize: 10.5,
                             color:
@@ -880,6 +880,29 @@ class DownloadCard extends StatelessWidget {
       padding: EdgeInsets.zero,
       constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
     );
+  }
+
+  String _errorText(BuildContext context, DownloadTask task) {
+    final arabic = Directionality.of(context) == TextDirection.rtl;
+    return switch (task.pauseReason) {
+      'html_instead_of_file' =>
+        arabic
+            ? 'فتح الرابط صفحة ويب. افتح الصفحة أو حدّث الرابط.'
+            : 'The link returned a web page. Open it or update the link.',
+      'urlExpired' =>
+        arabic
+            ? 'انتهت صلاحية الرابط. حدّثه لاستئناف التنزيل.'
+            : 'Link expired. Update it to resume.',
+      'storage' =>
+        arabic
+            ? 'حرّر مساحة تخزين، ثم استأنف التنزيل.'
+            : 'Free up storage, then resume.',
+      'checksumMismatch' =>
+        arabic
+            ? 'الملف لا يطابق البصمة المتوقعة. نزّله مجدداً.'
+            : 'Checksum mismatch. Download the file again.',
+      _ => task.errorMessage ?? '',
+    };
   }
 
   String _localizedStatus(BuildContext context, DownloadStatus status) {

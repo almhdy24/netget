@@ -285,7 +285,7 @@ class MultiConnectionDownloader {
   bool _isPaused = false;
   bool _abortingWorkers = false;
   Future<List<DownloadSegment>>? _checkpointInFlight;
-  final _stopRetrying = Completer<void>();
+  var _stopRetrying = Completer<void>();
   static final _contentRange = RegExp(r'^bytes (\d+)-(\d+)/(\d+|\*)$');
 
   bool _isCancelled = false;
@@ -764,6 +764,7 @@ class MultiConnectionDownloader {
             await _runSegmentWorker(pending.current, notifyProgressTick);
           } catch (_) {
             _abortingWorkers = true;
+            if (!_stopRetrying.isCompleted) _stopRetrying.complete();
             _closeConnections();
             rethrow;
           }
@@ -808,6 +809,7 @@ class MultiConnectionDownloader {
       await handle.close();
       _abortingWorkers = false;
       if (_isPaused || _isCancelled) return;
+      _stopRetrying = Completer<void>();
       return _start(allowRestart: false);
     } finally {
       checkpointTimer?.cancel();

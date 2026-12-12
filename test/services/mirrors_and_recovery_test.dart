@@ -102,16 +102,16 @@ void main() {
             connectionCount: 1,
           );
 
-          // Wait for download attempt to encounter HTML response
-          await Future<void>.delayed(const Duration(milliseconds: 300));
-
-          final updated = manager.tasks.firstWhere((t) => t.id == task.id);
-          expect(updated.status, equals(DownloadStatus.paused));
-          expect(updated.pauseReason, equals('html_instead_of_file'));
-          expect(
-            updated.errorMessage,
-            contains('ملف HTML بدلاً من الملف الأصلي'),
-          );
+          final watch = Stopwatch()..start();
+          var updated = manager.tasks.firstWhere((t) => t.id == task.id);
+          while (updated.status.isActive &&
+              watch.elapsed < const Duration(seconds: 5)) {
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+            updated = manager.tasks.firstWhere((t) => t.id == task.id);
+          }
+          expect(updated.status, DownloadStatus.paused);
+          expect(updated.pauseReason, 'html_instead_of_file');
+          expect(updated.errorMessage, contains('update the link'));
 
           // Verify the file was not written with HTML content
           final file = File(updated.savePath);

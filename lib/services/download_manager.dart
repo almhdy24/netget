@@ -170,6 +170,7 @@ class DownloadManager extends ChangeNotifier {
       final prevDownloaded = task.downloadedBytes;
       final deltaBytes = downloadedBytes - prevDownloaded;
       if (deltaBytes > 0) {
+        _networkRetryAttempts.remove(taskId);
         _recordUsageAsync(taskId, deltaBytes);
       }
 
@@ -194,6 +195,9 @@ class DownloadManager extends ChangeNotifier {
   }
 
   final Set<String> _startingTasks = {};
+  int _nextTaskNumber = 0;
+  final Set<String> _finalizingPaths = {};
+  final Map<String, int> _networkRetryAttempts = {};
 
   Future<void> _recordUsageAsync(String taskId, int deltaBytes) async {
     try {
@@ -760,7 +764,7 @@ class DownloadManager extends ChangeNotifier {
     }
 
     final id =
-        'task_${DateTime.now().millisecondsSinceEpoch}_${_store.length + 1}';
+        'task_${DateTime.now().microsecondsSinceEpoch}_${_nextTaskNumber++}';
     final rawName = (customFileName != null && customFileName.trim().isNotEmpty)
         ? customFileName.trim()
         : NetGetUtils.extractFileNameFromUrl(cleanUrl);
@@ -1246,6 +1250,7 @@ class DownloadManager extends ChangeNotifier {
 
     _store.remove(id);
     _durableProgress.remove(id);
+    _networkRetryAttempts.remove(id);
     await _repository.deleteTask(id);
     _taskLogs.remove(id);
     _taskSpeedSamples.remove(id);
@@ -1636,27 +1641,21 @@ class DownloadManager extends ChangeNotifier {
 
           // If the download was saved to a .part file, finalize it to public location
           if (finalSavePath.endsWith('.part')) {
+            final targetDir = await _storageService.getPublicDownloadDirectory(
+              category: currentDownloading.category,
+            );
+            final targetPath = await _reserveFinalPath(
+              targetDir.path,
+              multiDownloader.suggestedFileName ?? currentDownloading.fileName,
+            );
             try {
-              final targetDir = await _storageService
-                  .getPublicDownloadDirectory(
-                    category: currentDownloading.category,
-                  );
-              final targetPath = await _storageService.resolveTargetFilePath(
-                fileName:
-                    multiDownloader.suggestedFileName ??
-                    currentDownloading.fileName,
-                category: currentDownloading.category,
-                customFolderPath: targetDir.path,
-              );
               finalSavePath = await _storageService.finalizeDownload(
                 partFilePath: currentDownloading.savePath,
                 targetFilePath: targetPath,
-                expectedBytes: multiDownloader.totalBytes > 0
-                    ? multiDownloader.totalBytes
-                    : currentDownloading.downloadedBytes,
+                expectedBytes: multiDownloader.totalBytes,
               );
-            } on FileSystemException {
-              rethrow;
+            } finally {
+              _finalizingPaths.remove(targetPath);
             }
           }
 
@@ -1876,7 +1875,10 @@ class DownloadManager extends ChangeNotifier {
 
   void _scheduleNetworkRetry(String taskId) {
     _networkRetryTimers[taskId]?.cancel();
-    _networkRetryTimers[taskId] = Timer(const Duration(seconds: 5), () {
+    final attempt = _networkRetryAttempts[taskId] ?? 0;
+    if (attempt >= 3) return;
+    _networkRetryAttempts[taskId] = attempt + 1;
+    _networkRetryTimers[taskId] = Timer(Duration(seconds: 5 << attempt), () {
       _networkRetryTimers.remove(taskId);
       final task = _store.getById(taskId);
       if (task != null && task.status == DownloadStatus.failed) {
@@ -1906,21 +1908,26 @@ class DownloadManager extends ChangeNotifier {
     return DownloadFailureMapper.cleanErrorMessage(error);
   }
 
+  Future<String> _reserveFinalPath(String directory, String fileName) async {
+    while (true) {
+      final path = await _resolveUniqueFilePath(directory, fileName);
+      if (_finalizingPaths.add(path)) return path;
+    }
+  }
+
   Future<String> _resolveUniqueFilePath(String dirPath, String fileName) async {
-    var candidate = p.join(dirPath, fileName);
-    if (!await File(candidate).exists()) {
-      return candidate;
+    final extension = p.extension(fileName);
+    final base = p.basenameWithoutExtension(fileName);
+    for (var counter = 0; ; counter++) {
+      final name = counter == 0 ? fileName : '$base($counter)$extension';
+      final path = p.join(dirPath, name);
+      if (_finalizingPaths.contains(path) ||
+          _store.tasks.any((task) => task.savePath == path) ||
+          await File(path).exists()) {
+        continue;
+      }
+      return path;
     }
-
-    final dotIndex = fileName.lastIndexOf('.');
-    final base = dotIndex > 0 ? fileName.substring(0, dotIndex) : fileName;
-    final ext = dotIndex > 0 ? fileName.substring(dotIndex) : '';
-
-    var counter = 1;
-    while (await File(p.join(dirPath, '$base($counter)$ext')).exists()) {
-      counter++;
-    }
-    return p.join(dirPath, '$base($counter)$ext');
   }
 
   Future<void> _verifyTaskIntegrityOnCompletion(DownloadTask task) async {

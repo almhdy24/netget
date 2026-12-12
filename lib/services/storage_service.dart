@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import '../core/constants.dart';
-import '../core/utils.dart';
 
 /// Manages the two-stage download storage architecture (ADR 002).
 ///
@@ -137,7 +136,7 @@ class StorageService {
     }
 
     final partSize = await partFile.length();
-    if (expectedBytes > 0 && partSize < expectedBytes) {
+    if (expectedBytes >= 0 && partSize != expectedBytes) {
       throw FileSystemException(
         'Incomplete part file: expected $expectedBytes bytes, found $partSize bytes',
         partFilePath,
@@ -152,47 +151,50 @@ class StorageService {
 
     onProgress?.call(0.1);
 
-    // Attempt fast atomic rename first
+    if (await targetFile.exists()) {
+      throw FileSystemException(
+        'The destination already exists',
+        targetFilePath,
+      );
+    }
     try {
-      await NetGetUtils.safeRenameFile(partFile, targetFile);
-      onProgress?.call(1.0);
-      return targetFilePath;
-    } catch (_) {
-      // Cross-filesystem move fallback: chunked stream copy
-      final reader = partFile.openRead();
-      final writer = targetFile.openWrite();
-      int copied = 0;
-
-      await for (final chunk in reader) {
-        writer.add(chunk);
-        copied += chunk.length;
-        if (expectedBytes > 0) {
-          onProgress?.call(copied / expectedBytes);
+      await partFile.rename(targetFilePath);
+    } on FileSystemException {
+      // Copy to a private intermediate name before exposing a complete file.
+      final temporary = File(
+        p.join(targetParent.path, '.${p.basename(partFilePath)}.copy'),
+      );
+      try {
+        final sink = temporary.openWrite();
+        try {
+          await sink.addStream(partFile.openRead());
+          await sink.flush();
+        } finally {
+          await sink.close();
+        }
+        final copiedSize = await temporary.length();
+        if (copiedSize != partSize || await targetFile.exists()) {
+          throw FileSystemException(
+            'Unable to finalize the downloaded file',
+            targetFilePath,
+          );
+        }
+        await temporary.rename(targetFilePath);
+        try {
+          await partFile.delete();
+        } on FileSystemException {
+          // The completed target is already committed.
+        }
+      } finally {
+        try {
+          if (await temporary.exists()) await temporary.delete();
+        } on FileSystemException {
+          // A later attempt can replace the temporary copy.
         }
       }
-      await writer.flush();
-      await writer.close();
-
-      // Verify copied file size before deleting .part
-      final copiedSize = await targetFile.length();
-      if (expectedBytes > 0 && copiedSize != expectedBytes) {
-        try {
-          await targetFile.delete();
-        } catch (_) {}
-        throw FileSystemException(
-          'Target file size mismatch after copy: expected $expectedBytes, got $copiedSize',
-          targetFilePath,
-        );
-      }
-
-      // Safe deletion of temporary .part
-      try {
-        await partFile.delete();
-      } catch (_) {}
-
-      onProgress?.call(1.0);
-      return targetFilePath;
     }
+    onProgress?.call(1);
+    return targetFilePath;
   }
 
   /// Opens the file using the native Android intent and FileProvider.
