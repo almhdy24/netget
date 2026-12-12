@@ -136,6 +136,7 @@ class DownloadService : Service() {
             )
             if (!isForeground) {
                 try {
+                    startService(Intent(this, DownloadService::class.java))
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         startForeground(
                             NotificationHelper.SUMMARY_NOTIFICATION_ID,
@@ -165,6 +166,7 @@ class DownloadService : Service() {
                 }
             } catch (_: Exception) {}
             isForeground = false
+            stopSelf()
         }
     }
 

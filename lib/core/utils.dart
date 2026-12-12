@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'constants.dart';
@@ -137,6 +138,7 @@ class NetGetUtils {
     // 1. Replace invalid characters (< > : " / \ | ? * and control chars) with '_'
     var cleaned = input
         .replaceAll(RegExp(r'[\\/:*?"<>|\r\n\t\x00-\x1F]'), '_')
+        .replaceAll(RegExp(r'[‪-‮⁦-⁩]'), '')
         .trim();
 
     // 2. Remove trailing dots and spaces (forbidden on Windows filesystem)
@@ -151,18 +153,22 @@ class NetGetUtils {
       cleaned = '_$cleaned';
     }
 
-    // 4. Enforce max filename length (preserves extension)
-    if (cleaned.length > maxFileNameLength) {
-      final extIndex = cleaned.lastIndexOf('.');
-      if (extIndex > 0 && extIndex > cleaned.length - 20) {
-        final ext = cleaned.substring(extIndex);
-        final maxBaseLen = maxFileNameLength - ext.length;
-        cleaned =
-            '${cleaned.substring(0, maxBaseLen > 0 ? maxBaseLen : maxFileNameLength)}$ext';
-      } else {
-        cleaned = cleaned.substring(0, maxFileNameLength);
+    // Most Android filesystems limit names in bytes, including Arabic text.
+    if (utf8.encode(cleaned).length > maxFileNameLength) {
+      final dot = cleaned.lastIndexOf('.');
+      final extension = dot > 0 && cleaned.length - dot <= 16
+          ? cleaned.substring(dot)
+          : '';
+      final base = extension.isEmpty ? cleaned : cleaned.substring(0, dot);
+      var remaining = maxFileNameLength - utf8.encode(extension).length;
+      final result = StringBuffer();
+      for (final rune in base.runes) {
+        final letter = String.fromCharCode(rune);
+        remaining -= utf8.encode(letter).length;
+        if (remaining < 0) break;
+        result.write(letter);
       }
-      cleaned = cleaned.replaceAll(RegExp(r'[\. ]+$'), '');
+      cleaned = '${result.toString().trimRight()}$extension';
     }
 
     return cleaned;

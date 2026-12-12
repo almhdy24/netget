@@ -27,7 +27,7 @@ import 'storage_service.dart';
 export '../models/queue_schedule.dart';
 
 class _ActiveDownloadContext {
-  int unrecordedBytes = 0;
+  final Map<String, int> unrecordedBytes = {};
   bool isFinalizing = false;
   MultiConnectionDownloader? multiDownloader;
   bool isPaused = false;
@@ -206,13 +206,31 @@ class DownloadManager extends ChangeNotifier {
     String id,
     _ActiveDownloadContext context,
   ) async {
-    final bytes = context.unrecordedBytes;
-    if (bytes == 0) return;
-    context.unrecordedBytes = 0;
-    await _recordUsageAsync(id, bytes);
+    if (context.unrecordedBytes.isEmpty) return;
+    final received = Map<String, int>.of(context.unrecordedBytes);
+    context.unrecordedBytes.clear();
+    final now = clock();
+    for (final entry in received.entries) {
+      await _budgetService.recordUsage(
+        taskId: id,
+        bytes: entry.value,
+        networkType: entry.key,
+        timestamp: now,
+      );
+    }
   }
 
-  int _nextTaskNumber = 0;
+  String _usageNetworkType(DateTime now) {
+    if (_cachedNetworkType == 'wifi' || _cachedNetworkType == 'ethernet')
+      return 'wifi';
+    return _budgetService.isFreeWindow(
+          freeWindows: _settings.freeWindows,
+          now: now,
+        )
+        ? 'free_mobile'
+        : 'mobile';
+  }
+
   final Set<String> _finalizingPaths = {};
   final Map<String, int> _networkRetryAttempts = {};
 
@@ -829,7 +847,7 @@ class DownloadManager extends ChangeNotifier {
     bool chargingOnly = false,
   }) async {
     final uri = DownloadHttpTransport.parseUrl(url);
-    if (uri == null) throw const FormatException('Invalid HTTP or HTTPS link');
+    if (uri == null) throw ArgumentError('Invalid HTTP or HTTPS link');
     final cleanUrl = uri.toString();
     final checksum = expectedSha256?.trim().toLowerCase();
     if (checksum != null && !RegExp(r'^[a-f0-9]{64}$').hasMatch(checksum)) {
@@ -1064,19 +1082,20 @@ class DownloadManager extends ChangeNotifier {
     final task = _store.getById(taskId);
     if (task == null) return;
 
+    final savePath = task.status.isCompleted
+        ? await _storageService.getPartFilePath(taskId)
+        : task.savePath;
     if (task.status.isActive) {
-      await _cancelDownload(taskId, deleteFile: true);
-    } else {
-      try {
-        final f = File(task.savePath);
-        if (await f.exists()) await f.delete();
-      } catch (_) {}
+      await _cancelDownload(taskId);
     }
 
     _durableProgress.remove(taskId);
     _store.update(
       taskId,
       (t) => t.copyWith(
+        savePath: savePath,
+        options: t.options.withFinalizingPath(null),
+        clearChecksumActual: true,
         downloadedBytes: 0,
         status: DownloadStatus.queued,
         speedBytesPerSec: 0.0,
@@ -1593,6 +1612,8 @@ class DownloadManager extends ChangeNotifier {
         connectionCount: currentTask.connectionCount,
       );
 
+      _cachedNetworkType = await _budgetService.getNetworkType();
+      _lastNetworkTypeCheck = clock();
       final check = await _budgetService.checkAllowed(
         chargingOnly: currentTask.options.chargingOnly,
         policy: currentTask.networkPolicy,
@@ -1603,7 +1624,9 @@ class DownloadManager extends ChangeNotifier {
       // Re-check task status after the async checkAllowed await.
       // If the task was cancelled, paused, or deleted during the await, abort start.
       final freshTask = _store.getById(taskId);
-      if (freshTask == null || freshTask.status != DownloadStatus.downloading) {
+      if (_isDisposed ||
+          freshTask == null ||
+          freshTask.status != DownloadStatus.downloading) {
         return;
       }
 
@@ -1648,8 +1671,20 @@ class DownloadManager extends ChangeNotifier {
           etag: currentTask.etag,
           lastModified: currentTask.lastModified,
           expectedFileName: currentTask.fileName,
+          requestHeaders: {
+            if (DownloadHttpTransport.parseUrl(currentTask.referrer ?? '')
+                case final referrer?)
+              HttpHeaders.refererHeader: referrer.origin,
+          },
           maxRetries: _settings.retryLimit,
-          onBytesReceived: (bytes) => ctx.unrecordedBytes += bytes,
+          onBytesReceived: (bytes) {
+            final type = _usageNetworkType(clock());
+            ctx.unrecordedBytes.update(
+              type,
+              (count) => count + bytes,
+              ifAbsent: () => bytes,
+            );
+          },
           initialSegments: currentTask.segments,
           clientFactory: () => _createHttpClient(),
           onProgress: (downloaded, total, speed, segs) {
@@ -1884,6 +1919,22 @@ class DownloadManager extends ChangeNotifier {
           AnalyticsService.trackDownloadFailed(errorType: 'storage_full');
           await saveImmediate();
           _processQueue();
+          return;
+        }
+
+        if (e is FileSystemException) {
+          _store.update(
+            taskId,
+            (t) => t.copyWith(
+              status: DownloadStatus.paused,
+              pauseReason: 'storageUnavailable',
+              errorMessage:
+                  'Could not save the file. Check that the storage location is available.',
+              speedBytesPerSec: 0,
+            ),
+            notifyAggregate: true,
+          );
+          await saveImmediate();
           return;
         }
 

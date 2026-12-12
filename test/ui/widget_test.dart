@@ -137,7 +137,9 @@ void main() {
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.widgetWithText(ListTile, 'Language'));
+    final languageTile = find.widgetWithText(ListTile, 'Language');
+    await tester.ensureVisible(languageTile);
+    await tester.tap(languageTile);
     await tester.pumpAndSettle();
 
     final language = find.byType(DropdownButton<String>);
@@ -150,7 +152,9 @@ void main() {
     expect(settings.settings.language, 'ar');
     expect(find.text('لغة التطبيق'), findsOneWidget);
     expect(
-      Directionality.of(tester.element(find.byType(HomeScreen))),
+      Directionality.of(
+        tester.element(find.byType(HomeScreen, skipOffstage: false)),
+      ),
       TextDirection.rtl,
     );
 
@@ -163,7 +167,9 @@ void main() {
     expect(settings.settings.language, 'en');
     expect(find.text('App language'), findsOneWidget);
     expect(
-      Directionality.of(tester.element(find.byType(HomeScreen))),
+      Directionality.of(
+        tester.element(find.byType(HomeScreen, skipOffstage: false)),
+      ),
       TextDirection.ltr,
     );
   });
@@ -352,7 +358,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     // Verify settings dialog opened
-    expect(find.text('Preferences'), findsOneWidget);
+    expect(find.widgetWithText(AppBar, 'Settings'), findsOneWidget);
 
     // Verify "Powered by Flutter" is NEVER present
     expect(find.text('Powered by Flutter'), findsNothing);

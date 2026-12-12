@@ -330,7 +330,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
             title: Text(
               _label('Optional usage analytics', 'إحصاءات استخدام اختيارية'),
             ),
-            subtitle: Text(strings.anonymousAnalyticsDesc),
+            subtitle: Text(
+              _label(
+                'Sends usage and performance metrics with a generated installation ID. Download links and filenames are excluded.',
+                'يرسل مقاييس الاستخدام والأداء مع معرّف تثبيت. لا تُرسل روابط التنزيل أو أسماء الملفات.',
+              ),
+            ),
             value: settings.analyticsEnabled,
             onChanged: (value) async {
               await _update(settings.copyWith(analyticsEnabled: value));

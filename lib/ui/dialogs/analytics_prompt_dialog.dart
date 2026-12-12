@@ -30,8 +30,8 @@ Future<void> showFirstRunAnalyticsPrompt(
       ),
       content: Text(
         isArabic
-            ? 'تساعد إحصائيات الاستخدام المجهولة في تحسين ${NetGetConstants.appName} وإصلاح الأخطاء وسرعة التنزيل.\n\nلا نجمع أي روابط أو أسماء ملفات أو بيانات شخصية إطلاقاً.'
-            : 'Anonymous usage statistics help us improve ${NetGetConstants.appName} and fix download performance issues.\n\nNo URLs, filenames, paths, or personal data are ever sent.',
+            ? 'تساعد إحصاءات الاستخدام الاختيارية في تحسين ${NetGetConstants.appName} وإصلاح الأخطاء وسرعة التنزيل.\n\nتُربط مقاييس الأداء بمعرّف تثبيت يُنشأ على الجهاز. لا تُرسل روابط التنزيل أو أسماء الملفات أو مساراتها.'
+            : 'Optional usage statistics help us improve ${NetGetConstants.appName} and fix download performance issues.\n\nMetrics use an installation ID generated on this device. Download links, filenames, and file paths are excluded.',
         style: const TextStyle(fontSize: 12.5),
       ),
       actions: [
@@ -48,7 +48,7 @@ Future<void> showFirstRunAnalyticsPrompt(
               borderRadius: BorderRadius.circular(4),
             ),
           ),
-          child: Text(isArabic ? 'موافق وتفعيل' : 'Allow anonymous stats'),
+          child: Text(isArabic ? 'موافق وتفعيل' : 'Allow usage stats'),
         ),
       ],
     ),

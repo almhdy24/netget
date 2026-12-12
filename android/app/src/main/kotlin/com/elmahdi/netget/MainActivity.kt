@@ -80,7 +80,6 @@ class MainActivity : FlutterActivity() {
         super.onCreate(savedInstanceState)
         handleIntent(intent)
         val serviceIntent = Intent(this, DownloadService::class.java)
-        startService(serviceIntent)
         bindService(serviceIntent, connection, Context.BIND_AUTO_CREATE)
     }
 
@@ -89,23 +88,23 @@ class MainActivity : FlutterActivity() {
         handleIntent(intent)
     }
 
+    private fun downloadUri(value: String?): Uri? {
+        val text = value?.trim() ?: return null
+        if (text.length > 8192 || text.any { it.isWhitespace() || it.isISOControl() }) return null
+        val uri = Uri.parse(text)
+        val scheme = uri.scheme?.lowercase()
+        return if ((scheme == "http" || scheme == "https") &&
+            !uri.host.isNullOrBlank() && uri.userInfo.isNullOrEmpty()) uri else null
+    }
+
     private fun handleIntent(intent: Intent?) {
-        intent?.let {
-            if (Intent.ACTION_SEND == it.action && "text/plain" == it.type) {
-                val sharedText = it.getStringExtra(Intent.EXTRA_TEXT)
-                if (sharedText != null && (sharedText.startsWith("http://") || sharedText.startsWith("https://"))) {
-                    pendingIntentUrl = sharedText.trim()
-                }
-            } else if (Intent.ACTION_VIEW == it.action) {
-                val dataUri = it.data
-                if (dataUri != null) {
-                    val scheme = dataUri.scheme
-                    if ("http".equals(scheme, ignoreCase = true) || "https".equals(scheme, ignoreCase = true)) {
-                        pendingIntentUrl = dataUri.toString().trim()
-                    }
-                }
-            }
+        intent ?: return
+        val uri = when (intent.action) {
+            Intent.ACTION_SEND -> if (intent.type == "text/plain") downloadUri(intent.getStringExtra(Intent.EXTRA_TEXT)) else null
+            Intent.ACTION_VIEW -> downloadUri(intent.dataString)
+            else -> null
         }
+        if (uri != null) pendingIntentUrl = uri.toString()
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -263,9 +262,13 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 "openBrowser" -> {
-                    val url = call.argument<String>("url") ?: ""
+                    val url = downloadUri(call.argument<String>("url"))
+                    if (url == null) {
+                        result.error("INVALID_LINK", "Invalid HTTP or HTTPS link", null)
+                        return@setMethodCallHandler
+                    }
                     try {
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                        val intent = Intent(Intent.ACTION_VIEW, url).apply {
                             flags = Intent.FLAG_ACTIVITY_NEW_TASK
                         }
                         startActivity(intent)

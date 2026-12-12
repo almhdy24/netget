@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:netget/core/theme.dart';
 import 'package:netget/data/download_repository.dart';
+import 'package:netget/l10n/generated/app_localizations.dart';
 import 'package:netget/models/download_status.dart';
 import 'package:netget/models/download_task.dart';
 import 'package:netget/services/download_manager.dart';
@@ -34,6 +35,34 @@ void main() {
     repo = MockRepo();
     manager = DownloadManager(repository: repo);
     await manager.init();
+  });
+
+  testWidgets('A small Arabic dark dashboard supports enlarged text', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 720);
+    addTearDown(tester.view.reset);
+    final theme = ValueNotifier(ThemeMode.dark);
+    addTearDown(theme.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('ar'),
+        theme: NetGetTheme.darkTheme(),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: const TextScaler.linear(1.6)),
+          child: child!,
+        ),
+        home: HomeScreen(manager: manager, themeModeNotifier: theme),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('إضافة رابط'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets(

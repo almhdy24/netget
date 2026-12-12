@@ -3,6 +3,21 @@ import 'package:netget/core/segment_planner.dart';
 
 void main() {
   group('SegmentPlanner', () {
+    test('plans contiguous offsets for a file larger than 4 GiB', () {
+      const size = 5 * 1024 * 1024 * 1024 + 17;
+      final segments = SegmentPlanner.planInitialSegments(
+        totalBytes: size,
+        connectionCount: 8,
+        resumable: true,
+      );
+      var offset = 0;
+      for (final segment in segments) {
+        expect(segment.startByte, offset);
+        offset = segment.endByte + 1;
+      }
+      expect(offset, size);
+    });
+
     test(
       'planInitialSegments returns single segment for totalBytes <= 0 or non-resumable',
       () {

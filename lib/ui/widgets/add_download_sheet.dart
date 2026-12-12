@@ -59,6 +59,7 @@ class _AddDownloadSheetState extends State<AddDownloadSheet> {
   final _folder = TextEditingController();
   final _mirrors = TextEditingController();
   final _checksum = TextEditingController();
+  final _referrer = TextEditingController();
   final _speed = TextEditingController();
 
   UrlAnalysisResult? _analysis;
@@ -101,6 +102,7 @@ class _AddDownloadSheetState extends State<AddDownloadSheet> {
       _mirrors,
       _checksum,
       _speed,
+      _referrer,
     ]) {
       controller.dispose();
     }
@@ -264,6 +266,7 @@ class _AddDownloadSheetState extends State<AddDownloadSheet> {
         connectionCount: _connections,
         networkPolicy: _policy,
         expectedSha256: checksum.isEmpty ? null : checksum,
+        referrer: DownloadHttpTransport.parseUrl(_referrer.text)?.origin,
         speedLimit: speed * 1024,
         priority: _priority,
         chargingOnly: _chargingOnly,
@@ -426,10 +429,26 @@ class _AddDownloadSheetState extends State<AddDownloadSheet> {
                       TextField(
                         controller: _name,
                         enabled: !_saving,
-                        onChanged: (_) => _nameEdited = true,
+                        onChanged: (_) => setState(() => _nameEdited = true),
                         decoration: InputDecoration(labelText: strings.byName),
                       ),
                       const SizedBox(height: ThreadTokens.space12),
+                      if (RegExp(
+                        r'\.(apk|exe|msi|sh)$',
+                        caseSensitive: false,
+                      ).hasMatch(_name.text.trim()))
+                        Padding(
+                          padding: const EdgeInsets.only(
+                            bottom: ThreadTokens.space12,
+                          ),
+                          child: Text(
+                            _t(
+                              'This is an installable or executable file. Open it only if you trust its source.',
+                              'هذا ملف للتثبيت أو التشغيل. افتحه فقط إذا كنت تثق بمصدره.',
+                            ),
+                            style: TextStyle(color: theme.colorScheme.error),
+                          ),
+                        ),
                       _choice(strings.fileType, _category, {
                         for (final category in DownloadCategory.values)
                           if (category != DownloadCategory.all)
@@ -529,6 +548,22 @@ class _AddDownloadSheetState extends State<AddDownloadSheet> {
                               labelText: _t(
                                 'Expected SHA-256',
                                 'بصمة SHA-256 المتوقعة',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: ThreadTokens.space12),
+                          TextField(
+                            controller: _referrer,
+                            keyboardType: TextInputType.url,
+                            textDirection: TextDirection.ltr,
+                            decoration: InputDecoration(
+                              labelText: _t(
+                                'Referrer website (optional)',
+                                'الموقع المُحيل (اختياري)',
+                              ),
+                              helperText: _t(
+                                'Only the website origin is sent.',
+                                'يُرسل عنوان الموقع الأساسي فقط.',
                               ),
                             ),
                           ),

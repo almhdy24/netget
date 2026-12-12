@@ -4,6 +4,7 @@ import 'package:netget/core/segment_planner.dart';
 import 'package:netget/data/download_repository.dart';
 import 'package:netget/models/download_status.dart';
 import 'package:netget/models/download_task.dart';
+import 'package:netget/models/transfer_options.dart';
 import 'package:netget/services/download_manager.dart';
 import '../../tool/test_http_server.dart';
 
@@ -61,6 +62,45 @@ void main() {
       await tempDir.delete(recursive: true);
     }
   });
+
+  test(
+    'Recovers a moved file after interruption before database completion',
+    () async {
+      final repo = InMemoryTaskRepository();
+      final target = File('${tempDir.path}/finished.bin');
+      await target.writeAsBytes([5, 7, 9], flush: true);
+      repo.tasks = [
+        DownloadTask(
+          id: 'mid-finalization',
+          url: 'https://example.com/file.bin',
+          fileName: 'file.bin',
+          savePath: '${tempDir.path}/finished.part',
+          createdAt: DateTime(2026),
+          status: DownloadStatus.paused,
+          totalBytes: 3,
+          downloadedBytes: 3,
+          segments: const [
+            DownloadSegment(
+              index: 0,
+              startByte: 0,
+              endByte: 2,
+              downloadedBytes: 3,
+              isCompleted: true,
+            ),
+          ],
+          options: TransferOptions(finalizingPath: target.path),
+        ),
+      ];
+      final manager = DownloadManager(repository: repo);
+      addTearDown(manager.dispose);
+      await manager.init();
+
+      expect(manager.tasks.single.status, DownloadStatus.completed);
+      expect(repo.tasks.single.savePath, target.path);
+      expect(repo.tasks.single.options.finalizingPath, isNull);
+      expect(await target.readAsBytes(), [5, 7, 9]);
+    },
+  );
 
   test(
     'Restart Safety: Preallocated file with holes is NOT marked complete on resume without verified segments',

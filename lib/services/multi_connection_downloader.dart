@@ -390,6 +390,34 @@ class MultiConnectionDownloader {
     return Future.any([Future<void>.delayed(delay), _stopRetrying.future]);
   }
 
+  static Duration? _retryAfter(String? header) {
+    if (header == null) return null;
+    final seconds = int.tryParse(header.trim());
+    if (seconds != null && seconds >= 0) return Duration(seconds: seconds);
+    try {
+      final wait = HttpDate.parse(header).difference(DateTime.now());
+      return wait.isNegative ? Duration.zero : wait;
+    } on HttpException {
+      return null;
+    }
+  }
+
+  static bool _retryableStatus(int code) =>
+      code == HttpStatus.tooManyRequests ||
+      code == HttpStatus.requestTimeout ||
+      (code >= 500 && code <= 599 && code != HttpStatus.notImplemented);
+
+  Duration _responseDelay(int code, String? header, int attempt) {
+    final requested = _retryAfter(header);
+    if (requested != null && requested > const Duration(seconds: 60)) {
+      throw DownloadHttpException(
+        code,
+        message: 'Server requested a longer retry delay',
+      );
+    }
+    return _calculateRetryDelay(code, header, attempt);
+  }
+
   bool _validCheckpoint(int fileLength) {
     if (segments.isEmpty) return false;
     final ordered = segments.toList()
@@ -489,8 +517,7 @@ class MultiConnectionDownloader {
           return LinkProbeResult(isRangeSupported: false, totalBytes: -1);
         }
 
-        if (statusCode == HttpStatus.tooManyRequests ||
-            statusCode == HttpStatus.serviceUnavailable) {
+        if (_retryableStatus(statusCode)) {
           if (attempt >= maxRetries) {
             throw HttpException(
               'Server returned HTTP $statusCode after $maxRetries retries',
@@ -500,7 +527,7 @@ class MultiConnectionDownloader {
           final retryAfter = response.headers.value(
             HttpHeaders.retryAfterHeader,
           );
-          final delay = _calculateRetryDelay(statusCode, retryAfter, attempt);
+          final delay = _responseDelay(statusCode, retryAfter, attempt);
           _log(
             'WARN',
             'Probe returned HTTP $statusCode. Retrying in ${delay.inMilliseconds}ms (attempt ${attempt + 1}/$maxRetries)...',
@@ -594,6 +621,13 @@ class MultiConnectionDownloader {
           );
           return LinkProbeResult(isRangeSupported: false, totalBytes: -1);
         }
+        if ((e is SocketException || e is TimeoutException) &&
+            attempt < maxRetries) {
+          client.close(force: true);
+          releaseHostSlot?.call();
+          await _waitToRetry(_calculateRetryDelay(0, null, attempt++));
+          continue;
+        }
         rethrow;
       } finally {
         releaseHostSlot?.call();
@@ -616,7 +650,7 @@ class MultiConnectionDownloader {
       // Step 1: Probe server if capabilities/size not known
       if (totalBytes <= 0 || !isRangeSupported) {
         _log('INFO', 'Probing server capabilities...');
-        final probe = await probeServer();
+        final probe = await probeServer(maxRetries: maxRetries);
         if (_isPaused || _isCancelled) return;
 
         if (etag != null && probe.etag != null && probe.etag != etag) {
@@ -926,8 +960,7 @@ class MultiConnectionDownloader {
         }
         final statusCode = response.statusCode;
 
-        if (statusCode == HttpStatus.tooManyRequests ||
-            statusCode == HttpStatus.serviceUnavailable) {
+        if (_retryableStatus(statusCode)) {
           if (retryCount >= maxRetries) {
             throw HttpException(
               'HTTP $statusCode after $maxRetries retries',
@@ -937,11 +970,7 @@ class MultiConnectionDownloader {
           final retryAfter = response.headers.value(
             HttpHeaders.retryAfterHeader,
           );
-          final delay = _calculateRetryDelay(
-            statusCode,
-            retryAfter,
-            retryCount,
-          );
+          final delay = _responseDelay(statusCode, retryAfter, retryCount);
           _log(
             'WARN',
             'Worker received HTTP $statusCode. Retrying in ${delay.inMilliseconds}ms (attempt ${retryCount + 1}/$maxRetries)...',
@@ -1045,13 +1074,15 @@ class MultiConnectionDownloader {
         }
 
         Future<void> writeChunk(List<int> chunk) async {
-          if (taskTokenBucket != null) {
-            await Future.wait([
-              taskTokenBucket!.consume(chunk.length),
-              if (tokenBucket != null) tokenBucket!.consume(chunk.length),
+          if (taskTokenBucket != null || !(tokenBucket?.isUnlimited ?? true)) {
+            await Future.any<void>([
+              Future.wait<void>([
+                if (taskTokenBucket != null)
+                  taskTokenBucket!.consume(chunk.length),
+                if (tokenBucket != null) tokenBucket!.consume(chunk.length),
+              ]).then((_) {}),
+              _stopRetrying.future,
             ]);
-          } else if (tokenBucket != null && !tokenBucket!.isUnlimited) {
-            await tokenBucket!.consume(chunk.length);
           }
           if (_stopped) return;
           final segNow = segments[segIdx];
@@ -1183,5 +1214,6 @@ class _ServerResetToZeroException implements Exception {
 class DownloadHttpException extends HttpException {
   final int statusCode;
 
-  DownloadHttpException(this.statusCode) : super('HTTP $statusCode');
+  DownloadHttpException(this.statusCode, {String? message})
+    : super(message ?? 'HTTP $statusCode');
 }
