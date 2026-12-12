@@ -38,6 +38,7 @@ class HomeScreen extends StatefulWidget {
   final ValueNotifier<ThemeMode> themeModeNotifier;
   final NotificationPermissionService? permissionService;
   final SettingsRepository? settingsRepository;
+  final ValueChanged<String>? onLanguageChanged;
 
   const HomeScreen({
     super.key,
@@ -45,6 +46,7 @@ class HomeScreen extends StatefulWidget {
     required this.themeModeNotifier,
     this.permissionService,
     this.settingsRepository,
+    this.onLanguageChanged,
   });
 
   @override
@@ -413,6 +415,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         settingsRepository: widget.settingsRepository,
                         themeModeNotifier: widget.themeModeNotifier,
                         manager: widget.manager,
+                        onLanguageChanged: widget.onLanguageChanged,
                       ),
                       isSelectionMode: _isSelectionMode,
                       onDeleteSelected: _bulkDelete,

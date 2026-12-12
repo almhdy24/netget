@@ -14,12 +14,14 @@ class SettingsDialog extends StatefulWidget {
   final SettingsRepository settingsRepository;
   final ValueNotifier<ThemeMode> themeModeNotifier;
   final DownloadManager? manager;
+  final ValueChanged<String>? onLanguageChanged;
 
   const SettingsDialog({
     super.key,
     required this.settingsRepository,
     required this.themeModeNotifier,
     this.manager,
+    this.onLanguageChanged,
   });
 
   static Future<void> show(
@@ -27,6 +29,7 @@ class SettingsDialog extends StatefulWidget {
     SettingsRepository? settingsRepository,
     required ValueNotifier<ThemeMode> themeModeNotifier,
     DownloadManager? manager,
+    ValueChanged<String>? onLanguageChanged,
   }) {
     AnalyticsService.screenView('settings');
     return showDialog<void>(
@@ -35,6 +38,7 @@ class SettingsDialog extends StatefulWidget {
         settingsRepository: settingsRepository ?? SettingsRepository(),
         themeModeNotifier: themeModeNotifier,
         manager: manager,
+        onLanguageChanged: onLanguageChanged,
       ),
     );
   }
@@ -341,6 +345,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                       onChanged: (val) {
                         if (val != null) {
                           _updateSettings(_settings.copyWith(language: val));
+                          widget.onLanguageChanged?.call(val);
                           AnalyticsService.trackSettingChanged(
                             settingName: 'language',
                             settingValue: val,

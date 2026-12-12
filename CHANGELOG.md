@@ -2,6 +2,10 @@
 
 All notable changes to the NetGet project are documented in this file.
 
+## [1.0.2]
+
+- Apply Arabic, English, and system language changes immediately from Settings.
+
 ## [1.0.1] - 2026-12-11
 
 - Updated the original NetGet visual identity, compact queue, and Arabic and English controls.

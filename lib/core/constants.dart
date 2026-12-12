@@ -68,7 +68,7 @@ class NetGetConstants {
   static const String appName = 'NetGet';
   static const String appFullName = 'NetGet Download Manager';
   static const String appSubtitle = 'Download manager';
-  static const String appVersion = '1.0.1';
+  static const String appVersion = '1.0.2';
   static const String userAgent = 'NetGet/1.0 (Android)';
 
   static const String almhdyAnalyticsProjectKey = String.fromEnvironment(

@@ -4,10 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:netget/core/constants.dart';
 import 'package:netget/data/download_repository.dart';
+import 'package:netget/data/settings_repository.dart';
 import 'package:netget/main.dart';
+import 'package:netget/models/app_settings.dart';
 import 'package:netget/models/download_status.dart';
 import 'package:netget/models/download_task.dart';
 import 'package:netget/services/download_manager.dart';
+import 'package:netget/ui/home_screen.dart';
 import 'package:netget/ui/widgets/desktop_toolbar.dart';
 import 'package:netget/ui/widgets/download_card.dart';
 import 'package:netget/ui/widgets/download_status_footer.dart';
@@ -38,6 +41,19 @@ class TestDownloadRepository implements DownloadRepository {
   Future<void> deleteTask(String id) async {
     tasks.removeWhere((t) => t.id == id);
   }
+}
+
+class MemorySettingsRepository extends SettingsRepository {
+  AppSettings settings = const AppSettings(
+    language: 'en',
+    analyticsPromptShown: true,
+  );
+
+  @override
+  Future<AppSettings> load() async => settings;
+
+  @override
+  Future<void> save(AppSettings updated) async => settings = updated;
 }
 
 class DummyHttpClient implements HttpClient {
@@ -100,6 +116,53 @@ void main() {
 
     // Verify Empty State
     expect(find.byType(EmptyStateView), findsOneWidget);
+  });
+
+  testWidgets('Changing language in settings updates the app immediately', (
+    tester,
+  ) async {
+    final settings = MemorySettingsRepository();
+    final manager = DownloadManager(repository: TestDownloadRepository());
+    await manager.init();
+    addTearDown(manager.dispose);
+
+    await tester.pumpWidget(
+      NetGetApp(
+        manager: manager,
+        settingsRepository: settings,
+        initialSettings: settings.settings,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+
+    final language = find.byType(DropdownButton<String>);
+    await tester.ensureVisible(language);
+    await tester.tap(language);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('العربية').last);
+    await tester.pumpAndSettle();
+
+    expect(settings.settings.language, 'ar');
+    expect(find.text('اللغة'), findsOneWidget);
+    expect(
+      Directionality.of(tester.element(find.byType(HomeScreen))),
+      TextDirection.rtl,
+    );
+
+    await tester.ensureVisible(language);
+    await tester.tap(language);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('English').last);
+    await tester.pumpAndSettle();
+
+    expect(settings.settings.language, 'en');
+    expect(find.text('Language'), findsOneWidget);
+    expect(
+      Directionality.of(tester.element(find.byType(HomeScreen))),
+      TextDirection.ltr,
+    );
   });
 
   testWidgets('NetGetApp displays DownloadCard for existing tasks', (

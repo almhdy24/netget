@@ -114,12 +114,14 @@ class NetGetApp extends StatefulWidget {
 class _NetGetAppState extends State<NetGetApp> with WidgetsBindingObserver {
   late final ValueNotifier<ThemeMode> _themeModeNotifier;
   late final SettingsRepository _settingsRepository;
+  late String _language;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _settingsRepository = widget.settingsRepository ?? SettingsRepository();
+    _language = widget.initialSettings.language;
     _themeModeNotifier = ValueNotifier<ThemeMode>(
       widget.initialSettings.themeMode,
     );
@@ -174,10 +176,11 @@ class _NetGetAppState extends State<NetGetApp> with WidgetsBindingObserver {
       ),
     );
 
-    final lang = widget.initialSettings.language;
-    final locale = lang == 'ar'
-        ? const Locale('ar')
-        : (lang == 'en' ? const Locale('en') : null);
+    final locale = switch (_language) {
+      'ar' => const Locale('ar'),
+      'en' => const Locale('en'),
+      _ => null,
+    };
 
     return MaterialApp(
       title: '${NetGetConstants.appName} – ${NetGetConstants.appFullName}',
@@ -192,6 +195,7 @@ class _NetGetAppState extends State<NetGetApp> with WidgetsBindingObserver {
         manager: widget.manager,
         themeModeNotifier: _themeModeNotifier,
         settingsRepository: _settingsRepository,
+        onLanguageChanged: (language) => setState(() => _language = language),
       ),
     );
   }
