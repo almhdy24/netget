@@ -103,12 +103,15 @@ class AnalyticsService {
   }
 
   /// Configures user opt-in / opt-out telemetry state.
-  static Future<void> setEnabled(bool enabled) async {
+  static Future<void> setEnabled(
+    bool enabled, {
+    bool notifyBackend = true,
+  }) async {
     try {
       if (enabled) {
         await AlmHdyAnalytics.instance.optIn();
       } else {
-        await AlmHdyAnalytics.instance.optOut();
+        await AlmHdyAnalytics.instance.optOut(notifyBackend: notifyBackend);
       }
     } catch (_) {}
   }

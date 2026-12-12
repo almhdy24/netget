@@ -10,6 +10,6 @@ Downloads connect directly to the origin or redirect destination selected by the
 | Crash logs and diagnostics | Error types, download failure categories, elapsed time, byte counts and app or platform version |
 | Device or other identifiers | Generated installation and session identifiers |
 
-Raw file URLs, filenames, paths, credentials, raw exception text and stack traces are excluded from analytics payloads. Opting out stops collection, clears the local pending buffer and sends the installation identifier to the HTTPS opt-out endpoint. Confirm retention and deletion handling for previously uploaded events with the backend before making a deletion guarantee in Play Console.
+Raw file URLs, filenames, paths, credentials, raw exception text and stack traces are excluded from analytics payloads. Turning analytics off after opting in clears the pending buffer and sends the installation identifier to the HTTPS opt-out endpoint. Launching with analytics disabled sends no opt-out request. Confirm retention and deletion handling for previously uploaded events with the backend before making a deletion guarantee in Play Console.
 
 The public [privacy policy](https://almhdy24.com/products/netget/privacy.html) and the Play Console form must describe the enabled analytics configuration. Review merged-manifest permissions and disclosures from every distributed track before submission.

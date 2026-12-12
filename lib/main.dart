@@ -66,7 +66,10 @@ void main() async {
   );
 
   // Sync persisted opt-out state
-  await AnalyticsService.setEnabled(initialSettings.analyticsEnabled);
+  await AnalyticsService.setEnabled(
+    initialSettings.analyticsEnabled,
+    notifyBackend: false,
+  );
 
   // Record initial application launch
   AnalyticsService.trackAppOpen();
