@@ -198,7 +198,7 @@ class DataBudgetService {
       final db =
           await (_dbResolver?.call() ?? SqliteDownloadRepository().database);
       final rows = await db.rawQuery(
-        "SELECT SUM(bytes) AS total FROM usage_ledger "
+        'SELECT SUM(bytes) AS total FROM usage_ledger '
         "WHERE network_type = 'mobile' AND timestamp >= ? AND timestamp < ?",
         [start.millisecondsSinceEpoch, end.millisecondsSinceEpoch],
       );

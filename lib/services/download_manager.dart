@@ -183,6 +183,7 @@ class DownloadManager extends ChangeNotifier {
 
   final Map<String, Completer<void>> _transfers = {};
   final Map<String, Future<void>> _taskCommands = {};
+  int _nextTaskNumber = 0;
 
   Future<void> _serializeTaskCommand(
     String id,
@@ -197,7 +198,7 @@ class DownloadManager extends ChangeNotifier {
       await operation;
     } finally {
       if (identical(_taskCommands[id], operation)) {
-        _taskCommands.remove(id);
+        unawaited(_taskCommands.remove(id));
       }
     }
   }
@@ -221,8 +222,9 @@ class DownloadManager extends ChangeNotifier {
   }
 
   String _usageNetworkType(DateTime now) {
-    if (_cachedNetworkType == 'wifi' || _cachedNetworkType == 'ethernet')
+    if (_cachedNetworkType == 'wifi' || _cachedNetworkType == 'ethernet') {
       return 'wifi';
+    }
     return _budgetService.isFreeWindow(
           freeWindows: _settings.freeWindows,
           now: now,
@@ -1069,8 +1071,9 @@ class DownloadManager extends ChangeNotifier {
   /// Opens a URL in external web browser.
   Future<void> openInBrowser(String url) async {
     final safeUrl = DownloadHttpTransport.parseUrl(url);
-    if (safeUrl != null)
+    if (safeUrl != null) {
       await _invokeNative('openBrowser', {'url': safeUrl.toString()});
+    }
   }
 
   /// Restarts download from scratch (deletes partial file).
@@ -1155,8 +1158,9 @@ class DownloadManager extends ChangeNotifier {
   Future<void> _pauseDownload(String id, {String? reason}) async {
     _networkRetryTimers.remove(id)?.cancel();
     final task = _store.getById(id);
-    if (task == null || (!task.status.isActive && !task.status.isPaused))
+    if (task == null || (!task.status.isActive && !task.status.isPaused)) {
       return;
+    }
     final ctx = _activeContexts[id];
     if (ctx?.isFinalizing ?? false) {
       await _transfers[id]?.future;
@@ -1305,8 +1309,9 @@ class DownloadManager extends ChangeNotifier {
   ) => _serializeTaskCommand(id, () async {
     final task = _store.getById(id);
     if (task == null || !task.status.isCompleted) return;
-    if (input.trim().isEmpty)
+    if (input.trim().isEmpty) {
       throw const FormatException('A filename is required');
+    }
     final source = File(task.savePath);
     final name = NetGetUtils.sanitizeFileName(input);
     final target = p.join(source.parent.path, name);

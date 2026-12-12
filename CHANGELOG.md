@@ -2,6 +2,13 @@
 
 All notable changes to the NetGet project are documented in this file.
 
+## [2.0.0-beta.1]
+
+- Reworked the download dashboard, add flow, batch import, settings navigation, and completed-file actions.
+- Enforced safe redirects, ranged-transfer identity, host concurrency, and serialized task commands.
+- Added recovery across file finalization, transfer priorities, optional SHA-256 verification, charging restrictions, daily budgets and per-file bandwidth limits.
+- Added a system file-picker export and Android notification controls. Analytics remain opt-in.
+
 ## [1.0.2]
 
 - Apply Arabic, English, and system language changes immediately from Settings.

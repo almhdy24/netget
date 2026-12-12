@@ -138,7 +138,7 @@ class NetGetUtils {
     // 1. Replace invalid characters (< > : " / \ | ? * and control chars) with '_'
     var cleaned = input
         .replaceAll(RegExp(r'[\\/:*?"<>|\r\n\t\x00-\x1F]'), '_')
-        .replaceAll(RegExp(r'[‪-‮⁦-⁩]'), '')
+        .replaceAll(RegExp(r'[\u202A-\u202E\u2066-\u2069]'), '')
         .trim();
 
     // 2. Remove trailing dots and spaces (forbidden on Windows filesystem)

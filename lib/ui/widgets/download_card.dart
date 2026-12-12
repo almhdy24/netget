@@ -98,8 +98,8 @@ class DownloadCard extends StatelessWidget {
           value: 'open_folder',
           child: Row(
             children: [
-              Icon(Icons.folder_open, size: 18),
-              SizedBox(width: 10),
+              const Icon(Icons.folder_open, size: 18),
+              const SizedBox(width: 10),
               Text(strings.openFolder),
             ],
           ),

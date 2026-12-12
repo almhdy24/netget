@@ -359,7 +359,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ),
           ListTile(
-            title: Text('NetGet ${NetGetConstants.appVersion}'),
+            title: const Text('NetGet ${NetGetConstants.appVersion}'),
             subtitle: Text(
               _label('Copy version information', 'انسخ معلومات الإصدار'),
             ),

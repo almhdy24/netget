@@ -256,8 +256,9 @@ class _BatchAddDialogState extends State<BatchAddDialog> {
                 onChanged: _isSubmitting
                     ? null
                     : (value) {
-                        if (value != null)
+                        if (value != null) {
                           setState(() => _selectedQueue = value);
+                        }
                       },
               ),
               const SizedBox(height: 12),
