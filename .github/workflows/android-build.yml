@@ -13,6 +13,10 @@ on:
         description: 'Render Flutter screenshots against this baseline commit'
         required: false
         type: string
+      verify_release_run:
+        description: 'Install and smoke-test the signed APK from this Release run'
+        required: false
+        type: string
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -20,7 +24,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.event_name != 'workflow_dispatch' || inputs.capture_baseline == ''
+    if: github.event_name != 'workflow_dispatch' || (inputs.capture_baseline == '' && inputs.verify_release_run == '')
     name: Build & Verify NetGet Android APK
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -126,3 +130,47 @@ jobs:
           name: netget-workspace-screenshots
           path: ${{ runner.temp }}/netget-captures/*.png
           if-no-files-found: error
+
+  smoke:
+    if: github.event_name == 'workflow_dispatch' && inputs.verify_release_run != ''
+    name: Smoke-test signed APK on Android 16
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Boot Android 16 emulator
+        run: |
+          sudo chmod a+rw /dev/kvm
+          IMAGE='system-images;android-36;google_apis;x86_64'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "$IMAGE" emulator platform-tools
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n netget-ci -k "$IMAGE"
+          "$ANDROID_HOME/emulator/emulator" -avd netget-ci -no-snapshot -no-window -no-audio -no-boot-anim -gpu swiftshader > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          timeout 180 adb wait-for-device
+          timeout 180 bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 3; done'
+      - name: Fetch and validate the signed artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_RUN: ${{ inputs.verify_release_run }}
+        run: |
+          [[ "$RELEASE_RUN" =~ ^[0-9]+$ ]]
+          gh run watch "$RELEASE_RUN" --exit-status -i 10
+          APP_VERSION=$(awk '/^version:/ { print $2 }' pubspec.yaml)
+          gh run download "$RELEASE_RUN" --name "netget-release-v${APP_VERSION%+*}" --dir "$RUNNER_TEMP/release"
+          cd "$RUNNER_TEMP/release"
+          sha256sum -c SHA256SUMS.txt
+          APK=(NetGet-*-x86_64.apk)
+          SDK_TOOLS=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
+          "$SDK_TOOLS/apksigner" verify --print-certs "${APK[0]}" | grep -F 'certificate SHA-256 digest: f0499e93148e33009032baafe6761e87d6bc68db6699ec5251b07c7a0f66aacf'
+          adb install "${APK[0]}"
+      - name: Check small-screen navigation and Arabic persistence
+        run: python3 tool/android_locale_smoke.py "$RUNNER_TEMP/smoke"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: netget-android-smoke
+          path: |
+            ${{ runner.temp }}/smoke/
+            ${{ runner.temp }}/emulator.log
