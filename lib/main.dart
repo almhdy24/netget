@@ -63,12 +63,7 @@ void main() async {
     projectKey: NetGetConstants.almhdyAnalyticsProjectKey,
     appVersion: NetGetConstants.appVersion,
     debug: kDebugMode,
-  );
-
-  // Sync persisted opt-out state
-  await AnalyticsService.setEnabled(
-    initialSettings.analyticsEnabled,
-    notifyBackend: false,
+    enabled: initialSettings.analyticsEnabled,
   );
 
   // Record initial application launch

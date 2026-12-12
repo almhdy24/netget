@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
+import 'package:crypto/crypto.dart';
 
 /// Controlled HTTP Test Server for NetGet reliability tests and performance benchmarks.
 class TestHttpServer {
@@ -27,22 +28,12 @@ class TestHttpServer {
       _testData[i] = random.nextInt(256);
     }
     // Calculate SHA-256
-    _testDataSha256 = _calculateSha256(_testData);
+    _testDataSha256 = sha256.convert(_testData).toString();
   }
 
   Uint8List get testData => _testData;
   String get testDataSha256 => _testDataSha256;
   int get actualPort => _server?.port ?? port;
-
-  static String _calculateSha256(List<int> bytes) {
-    // Basic SHA-256 using dart:io / crypto or deterministic hash
-    // We can use a simple fast hash for verification or Platform crypto
-    var hash = 0;
-    for (var b in bytes) {
-      hash = (hash * 31 + b) & 0xFFFFFFFF;
-    }
-    return hash.toRadixString(16).padLeft(8, '0');
-  }
 
   Future<void> start() async {
     _server = await HttpServer.bind(InternetAddress.loopbackIPv4, port);
@@ -69,6 +60,13 @@ class TestHttpServer {
       request.response.statusCode = HttpStatus.notFound;
       await request.response.close();
       return;
+    }
+
+    if (mode == 'server_filename') {
+      request.response.headers.set(
+        'Content-Disposition',
+        'attachment; filename="server-name.bin"',
+      );
     }
 
     // SCENARIO: Server returns 429 Too Many Requests once then succeeds

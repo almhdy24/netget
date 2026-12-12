@@ -68,6 +68,7 @@ class AlmHdyAnalytics {
     Duration? flushInterval,
     String? storagePath,
     bool debug = false,
+    bool? enabled,
   }) async {
     _projectKey = projectKey.trim();
     if (endpoint != null && endpoint.isNotEmpty) _endpoint = endpoint;
@@ -86,7 +87,13 @@ class AlmHdyAnalytics {
     _debug = debug;
 
     await _initStorage(storagePath);
-    _startTimer();
+    if (enabled == false) {
+      await optOut(notifyBackend: false);
+    } else if (enabled == true) {
+      await optIn();
+    } else if (!_isOptedOut) {
+      _startTimer();
+    }
     _log('AlmHdyAnalytics initialized for platform: $_platform');
   }
 
@@ -155,6 +162,7 @@ class AlmHdyAnalytics {
   Future<void> optOut({bool notifyBackend = true}) async {
     final wasEnabled = !_isOptedOut;
     _isOptedOut = true;
+    _flushTimer?.cancel();
     _queue.clear();
     await _persistState();
     _log('User opted out of telemetry');
@@ -184,6 +192,7 @@ class AlmHdyAnalytics {
   Future<void> optIn() async {
     _isOptedOut = false;
     await _persistState();
+    _startTimer();
     _log('User opted back in to telemetry');
   }
 

@@ -594,7 +594,9 @@ class MultiConnectionDownloader {
             contentType != null &&
             (contentType.contains('text/html') ||
                 contentType.contains('application/xhtml+xml'));
-        if (isHtml && NetGetUtils.isBinaryFileName(effectiveName)) {
+        if (isHtml &&
+            (NetGetUtils.isBinaryFileName(effectiveName) ||
+                NetGetUtils.isBinaryFileName(expectedFileName ?? ''))) {
           throw HtmlServedInsteadOfFileException(
             'Server returned HTML page ($contentType) instead of expected binary file ($effectiveName)',
             contentType: contentType,

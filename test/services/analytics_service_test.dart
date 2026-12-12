@@ -49,10 +49,13 @@ void main() {
       await AnalyticsService.initialize(
         projectKey: 'ak_live_test_dummy_key_1234567890',
         appVersion: '1.0.0-test',
-        debug: true,
         storagePath: bufferFile,
       );
 
+      expect(AnalyticsService.isEnabled, isFalse);
+      AnalyticsService.trackAppOpen();
+      expect(await File(bufferFile).readAsString(), contains('"queue":[]'));
+      await AnalyticsService.setEnabled(true);
       expect(AnalyticsService.isEnabled, isTrue);
 
       // Track diverse events
@@ -91,7 +94,7 @@ void main() {
       );
 
       // Toggle opt-out
-      await AnalyticsService.setEnabled(false);
+      await AnalyticsService.setEnabled(false, notifyBackend: false);
       expect(AnalyticsService.isEnabled, isFalse);
 
       await AnalyticsService.setEnabled(true);

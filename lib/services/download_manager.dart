@@ -911,6 +911,7 @@ class DownloadManager extends ChangeNotifier {
         priority: priority.clamp(0, 2),
         speedLimit: speedLimit.clamp(0, 100 * 1024 * 1024),
         chargingOnly: chargingOnly,
+        keepFileName: customFileName?.trim().isNotEmpty == true,
       ),
       queueName: queueName ?? NetGetConstants.defaultQueueName,
       segments: initialSegments,
@@ -1789,6 +1790,10 @@ class DownloadManager extends ChangeNotifier {
           }
 
           String finalSavePath = currentDownloading.savePath;
+          final chosenName = currentDownloading.options.keepFileName
+              ? currentDownloading.fileName
+              : multiDownloader.suggestedFileName ??
+                    currentDownloading.fileName;
 
           // If the download was saved to a .part file, finalize it to public location
           if (finalSavePath.endsWith('.part')) {
@@ -1798,7 +1803,7 @@ class DownloadManager extends ChangeNotifier {
             );
             final targetPath = await _reserveFinalPath(
               targetDir.path,
-              multiDownloader.suggestedFileName ?? currentDownloading.fileName,
+              chosenName,
             );
             try {
               _store.update(
@@ -1818,16 +1823,15 @@ class DownloadManager extends ChangeNotifier {
             }
           }
 
-          final updatedFileName =
-              multiDownloader.suggestedFileName ?? currentDownloading.fileName;
-
           final completedTask = _store.update(
             taskId,
             (t) => t.copyWith(
               status: DownloadStatus.completed,
               clearPauseReason: true,
               options: t.options.withFinalizingPath(null),
-              fileName: updatedFileName,
+              fileName: currentDownloading.savePath.endsWith('.part')
+                  ? p.basename(finalSavePath)
+                  : chosenName,
               savePath: finalSavePath,
               downloadedBytes: multiDownloader.totalBytes > 0
                   ? multiDownloader.totalBytes
@@ -2099,7 +2103,8 @@ class DownloadManager extends ChangeNotifier {
       final path = p.join(dirPath, name);
       if (_finalizingPaths.contains(path) ||
           _store.tasks.any((task) => task.savePath == path) ||
-          await File(path).exists()) {
+          await FileSystemEntity.type(path, followLinks: false) !=
+              FileSystemEntityType.notFound) {
         continue;
       }
       return path;

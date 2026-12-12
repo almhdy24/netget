@@ -6,6 +6,7 @@ import 'package:netget/models/download_status.dart';
 import 'package:netget/models/download_task.dart';
 import 'package:netget/models/transfer_options.dart';
 import 'package:netget/services/download_manager.dart';
+import 'package:netget/services/storage_service.dart';
 import '../../tool/test_http_server.dart';
 
 class InMemoryTaskRepository implements DownloadRepository {
@@ -99,6 +100,44 @@ void main() {
       expect(repo.tasks.single.savePath, target.path);
       expect(repo.tasks.single.options.finalizingPath, isNull);
       expect(await target.readAsBytes(), [5, 7, 9]);
+    },
+  );
+
+  test(
+    'Keeps the requested filename and verifies content before finalizing',
+    () async {
+      final manager = DownloadManager(
+        repository: InMemoryTaskRepository(),
+        storageService: StorageService(
+          externalFilesResolver: () async => tempDir,
+          publicDownloadsResolver: () async => tempDir,
+        ),
+      );
+      addTearDown(manager.dispose);
+      await manager.init();
+
+      final record = await manager.addDownload(
+        url:
+            'http://127.0.0.1:${server.actualPort}/download?mode=server_filename',
+        customFileName: 'my-download.bin',
+        expectedSha256: server.testDataSha256,
+        connectionCount: 4,
+      );
+      final deadline = DateTime.now().add(const Duration(seconds: 10));
+      var task = manager.getTask(record.id)!;
+      while (task.status.isActive && DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        task = manager.getTask(record.id)!;
+      }
+
+      expect(task.status, DownloadStatus.completed);
+      expect(task.fileName, 'my-download.bin');
+      expect(task.savePath, endsWith('/my-download.bin'));
+      expect(task.checksumActual, server.testDataSha256);
+      expect(
+        await File(task.savePath).readAsBytes(),
+        orderedEquals(server.testData),
+      );
     },
   );
 

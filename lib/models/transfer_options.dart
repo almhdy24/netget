@@ -4,6 +4,7 @@ class TransferOptions {
   final int priority;
   final int speedLimit;
   final bool chargingOnly;
+  final bool keepFileName;
   final String? finalizingPath;
 
   const TransferOptions({
@@ -11,6 +12,7 @@ class TransferOptions {
     this.priority = 0,
     this.speedLimit = 0,
     this.chargingOnly = false,
+    this.keepFileName = false,
     this.finalizingPath,
   });
 
@@ -19,6 +21,7 @@ class TransferOptions {
     priority: priority,
     speedLimit: speedLimit,
     chargingOnly: chargingOnly,
+    keepFileName: keepFileName,
     finalizingPath: path,
   );
 
@@ -27,6 +30,7 @@ class TransferOptions {
     if (priority != 0) 'priority': priority,
     if (speedLimit > 0) 'speedLimit': speedLimit,
     if (chargingOnly) 'chargingOnly': true,
+    if (keepFileName) 'keepFileName': true,
     if (finalizingPath != null) 'finalizingPath': finalizingPath,
   };
 
@@ -41,6 +45,7 @@ class TransferOptions {
       priority: priority is int ? priority.clamp(0, 2) : 0,
       speedLimit: speed is int ? speed.clamp(0, 100 * 1024 * 1024) : 0,
       chargingOnly: value['chargingOnly'] == true,
+      keepFileName: value['keepFileName'] == true,
       finalizingPath: destination is String ? destination : null,
     );
   }
@@ -52,9 +57,16 @@ class TransferOptions {
       other.priority == priority &&
       other.speedLimit == speedLimit &&
       other.chargingOnly == chargingOnly &&
+      other.keepFileName == keepFileName &&
       other.finalizingPath == finalizingPath;
 
   @override
-  int get hashCode =>
-      Object.hash(folder, priority, speedLimit, chargingOnly, finalizingPath);
+  int get hashCode => Object.hash(
+    folder,
+    priority,
+    speedLimit,
+    chargingOnly,
+    keepFileName,
+    finalizingPath,
+  );
 }

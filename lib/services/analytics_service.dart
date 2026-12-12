@@ -17,6 +17,7 @@ class AnalyticsService {
     required String appVersion,
     bool debug = false,
     String? storagePath,
+    bool enabled = false,
   }) async {
     try {
       var resolvedPath = storagePath;
@@ -34,6 +35,7 @@ class AnalyticsService {
         appVersion: appVersion,
         storagePath: resolvedPath,
         debug: debug,
+        enabled: enabled,
       );
       _initialized = true;
     } catch (e) {

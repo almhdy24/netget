@@ -151,7 +151,8 @@ class StorageService {
 
     onProgress?.call(0.1);
 
-    if (await targetFile.exists()) {
+    if (await FileSystemEntity.type(targetFilePath, followLinks: false) !=
+        FileSystemEntityType.notFound) {
       throw FileSystemException(
         'The destination already exists',
         targetFilePath,
@@ -173,7 +174,9 @@ class StorageService {
           await sink.close();
         }
         final copiedSize = await temporary.length();
-        if (copiedSize != partSize || await targetFile.exists()) {
+        if (copiedSize != partSize ||
+            await FileSystemEntity.type(targetFilePath, followLinks: false) !=
+                FileSystemEntityType.notFound) {
           throw FileSystemException(
             'Unable to finalize the downloaded file',
             targetFilePath,
