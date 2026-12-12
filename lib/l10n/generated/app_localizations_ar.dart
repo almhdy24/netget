@@ -12,10 +12,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get appName => 'NetGet';
 
   @override
-  String get appFullName => 'نت جت مدير التنزيلات';
+  String get appFullName => 'NetGet لإدارة التنزيلات';
 
   @override
-  String get appSubtitle => 'نقل ملفات سريع وموثوق';
+  String get appSubtitle => 'مدير التنزيلات';
 
   @override
   String get addUrl => 'إضافة رابط';
@@ -150,8 +150,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get noDownloads => 'لا توجد تنزيلات في هذا القسم';
 
   @override
-  String get noDownloadsDesc =>
-      'أضف رابط تنزيل جديد باستخدام شريط الأدوات أعلاه.';
+  String get noDownloadsDesc => 'أضف رابط ملف لبدء التنزيل.';
 
   @override
   String get pasteFromClipboard => 'لصق من الحافظة';
@@ -179,4 +178,163 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get categoryOther => 'أخرى';
+
+  @override
+  String get sloganNeverStartFromZero => 'ما بنبدأ من الصفر';
+
+  @override
+  String get dataBudget => 'ميزانية البيانات';
+
+  @override
+  String get freeWindows => 'الساعات المجانية';
+
+  @override
+  String get nearbyShare => 'شارك بالقرب';
+
+  @override
+  String get batchAdd => 'إضافة دفعة روابط';
+
+  @override
+  String get integrityVerification => 'فحص سلامة الملف';
+
+  @override
+  String get resilienceInsights => 'رؤى الصمود';
+
+  @override
+  String get preservedData => 'بيانات تم إنقاذها';
+
+  @override
+  String get recoveredDrops => 'انقطاعات تم تجاوزها';
+
+  @override
+  String get mirrors => 'روابط بديلة (Mirrors)';
+
+  @override
+  String get threads => 'خيوط التحميل';
+
+  @override
+  String get easternDigits => 'الأرقام المشرقية (١، ٢، ٣)';
+
+  @override
+  String get queueEmpty => 'لا توجد تنزيلات بعد';
+
+  @override
+  String get noMatches => 'لا توجد تنزيلات مطابقة';
+
+  @override
+  String get filteredEmpty => 'لا توجد تنزيلات مطابقة لهذه الفلاتر';
+
+  @override
+  String get searchHint => 'ابحث بالاسم أو الرابط';
+
+  @override
+  String get search => 'بحث';
+
+  @override
+  String get sort => 'ترتيب حسب';
+
+  @override
+  String get newest => 'الأحدث أولاً';
+
+  @override
+  String get oldest => 'الأقدم أولاً';
+
+  @override
+  String get byName => 'اسم الملف';
+
+  @override
+  String get largest => 'الأكبر أولاً';
+
+  @override
+  String get fastest => 'الأسرع أولاً';
+
+  @override
+  String get queueScheduler => 'جدولة التنزيلات';
+
+  @override
+  String get aboutApp => 'عن NetGet';
+
+  @override
+  String get activeDownloads => 'جارٍ التنزيل';
+
+  @override
+  String get completedDownloads => 'مكتملة';
+
+  @override
+  String get queuedDownloads => 'في الانتظار';
+
+  @override
+  String get pausedDownloads => 'متوقفة مؤقتاً';
+
+  @override
+  String get failedDownloads => 'فشلت';
+
+  @override
+  String get cancelledDownloads => 'أُلغيت';
+
+  @override
+  String get waitingForNetwork => 'في انتظار الشبكة';
+
+  @override
+  String get cardView => 'عرض مفصّل';
+
+  @override
+  String get tableView => 'عرض مختصر';
+
+  @override
+  String get fileType => 'نوع الملف';
+
+  @override
+  String get peakSpeed => 'الذروة';
+
+  @override
+  String get graphNow => 'الآن';
+
+  @override
+  String get invalidClipboard => 'انسخ رابط تنزيل صالح أولاً.';
+
+  @override
+  String get browseFileLink => 'فتح في المتصفح';
+
+  @override
+  String get refreshFileLink => 'تحديث الرابط';
+
+  @override
+  String get moreActions => 'المزيد من الإجراءات';
+
+  @override
+  String get downloadLink => 'رابط التنزيل';
+
+  @override
+  String get analyzingLink => 'جارٍ فحص الرابط…';
+
+  @override
+  String get checkLink => 'إعادة فحص الرابط';
+
+  @override
+  String get scheduleEnabled => 'التنزيل وفق جدول';
+
+  @override
+  String get queueName => 'قائمة الانتظار';
+
+  @override
+  String get startTime => 'وقت البدء';
+
+  @override
+  String get stopTime => 'وقت التوقف';
+
+  @override
+  String get statistics => 'الإحصاءات';
+
+  @override
+  String get idle => 'لا تنزيل نشط';
+
+  @override
+  String get speedLastMinute => 'سرعة التنزيل · آخر ٦٠ ثانية';
+
+  @override
+  String get currentSpeed => 'السرعة الحالية';
+
+  @override
+  String get averageSpeed => 'متوسط السرعة';
 }

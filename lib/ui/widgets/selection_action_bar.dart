@@ -1,3 +1,4 @@
+import '../../l10n/strings.dart';
 import 'package:flutter/material.dart';
 
 class SelectionActionBar extends StatelessWidget
@@ -27,35 +28,40 @@ class SelectionActionBar extends StatelessWidget
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
+    final strings = context.strings;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
     return AppBar(
+      toolbarHeight: 48,
       leading: IconButton(
         icon: const Icon(Icons.close, size: 20),
-        tooltip: 'Cancel selection',
+        tooltip: strings.clearSelection,
         onPressed: onClearSelection,
       ),
       title: Text(
-        '$selectedCount selected',
+        strings.selectedCount(selectedCount),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
       ),
       actions: [
         IconButton(
           icon: const Icon(Icons.select_all, size: 20),
-          tooltip: 'Select all',
+          tooltip: strings.selectAll,
           onPressed: onSelectAll,
         ),
         IconButton(
           icon: const Icon(Icons.play_arrow, size: 20),
-          tooltip: 'Resume selected',
+          tooltip: rtl ? 'استئناف المحدد' : 'Resume selected',
           onPressed: onResumeSelected,
         ),
         IconButton(
           icon: const Icon(Icons.pause, size: 20),
-          tooltip: 'Pause selected',
+          tooltip: rtl ? 'إيقاف المحدد مؤقتاً' : 'Pause selected',
           onPressed: onPauseSelected,
         ),
         IconButton(
           icon: Icon(Icons.delete_outline, size: 20, color: colorScheme.error),
-          tooltip: 'Delete selected',
+          tooltip: strings.deleteSelected,
           onPressed: onDeleteSelected,
         ),
       ],

@@ -1,3 +1,4 @@
+import '../../l10n/strings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/segment_planner.dart';
@@ -101,13 +102,15 @@ class _DownloadDetailsScreenState extends State<DownloadDetailsScreen>
         final header = _buildHeader(context, task, statusColor);
         final tabBar = TabBar(
           controller: _tabController,
-          labelPadding: const EdgeInsets.symmetric(horizontal: 12),
+          isScrollable: true,
+          tabAlignment: TabAlignment.start,
+          labelPadding: const EdgeInsets.symmetric(horizontal: 14),
           indicatorSize: TabBarIndicatorSize.tab,
-          tabs: const [
-            Tab(text: 'General'),
-            Tab(text: 'Segments'),
-            Tab(text: 'Speed Graph'),
-            Tab(text: 'Log'),
+          tabs: [
+            Tab(text: context.strings.general),
+            Tab(text: context.strings.segments),
+            Tab(text: context.strings.speedGraph),
+            Tab(text: context.strings.log),
           ],
         );
 
@@ -154,13 +157,13 @@ class _DownloadDetailsScreenState extends State<DownloadDetailsScreen>
               if (task.status == DownloadStatus.downloading)
                 IconButton(
                   icon: const Icon(Icons.pause),
-                  tooltip: 'Pause',
+                  tooltip: context.strings.pause,
                   onPressed: () => widget.manager.pauseDownload(task.id),
                 )
               else if (task.status.isPaused || task.status.isFailed)
                 IconButton(
                   icon: const Icon(Icons.play_arrow),
-                  tooltip: 'Resume',
+                  tooltip: context.strings.resume,
                   onPressed: () => widget.manager.resumeDownload(task.id),
                 ),
               IconButton(
@@ -170,7 +173,7 @@ class _DownloadDetailsScreenState extends State<DownloadDetailsScreen>
               ),
               IconButton(
                 icon: const Icon(Icons.delete_outline),
-                tooltip: 'Delete',
+                tooltip: context.strings.delete,
                 onPressed: () async {
                   await widget.manager.deleteTask(task.id, deleteFile: false);
                   if (context.mounted) Navigator.of(context).pop();
@@ -313,21 +316,30 @@ class _DownloadDetailsScreenState extends State<DownloadDetailsScreen>
             task.errorMessage?.contains('في انتظار الشبكة') == true)) {
       label = 'Waiting for network';
     }
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(3),
-        border: Border.all(color: color.withValues(alpha: 0.3), width: 0.8),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 10,
-          fontWeight: FontWeight.w600,
-          color: color,
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (task.status == DownloadStatus.downloading) ...[
+          Icon(Icons.circle, color: color, size: 8),
+          const SizedBox(width: 4),
+        ],
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(3),
+            border: Border.all(color: color.withValues(alpha: 0.3), width: 0.8),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+              color: color,
+            ),
+          ),
         ),
-      ),
+      ],
     );
   }
 
@@ -406,6 +418,82 @@ class _DownloadDetailsScreenState extends State<DownloadDetailsScreen>
                 onCopy: () => _copyToClipboard(task.url, 'URL'),
               ),
               const Divider(height: 1),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Flexible(
+                          child: Text(
+                            'Mirrors (روابط بديلة)',
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              color: Colors.grey,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        TextButton.icon(
+                          icon: const Icon(Icons.add, size: 14),
+                          label: const Text(
+                            'Add Mirror',
+                            style: TextStyle(fontSize: 11),
+                          ),
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                          ),
+                          onPressed: () => _promptAddMirror(context, task),
+                        ),
+                      ],
+                    ),
+                    if (task.mirrors.isEmpty)
+                      const Text(
+                        'None configured',
+                        style: TextStyle(fontSize: 11, color: Colors.grey),
+                      )
+                    else
+                      for (final m in task.mirrors)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 2),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.link,
+                                size: 14,
+                                color: Colors.grey,
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  m,
+                                  style: const TextStyle(fontSize: 11.5),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              IconButton(
+                                icon: const Icon(
+                                  Icons.delete_outline,
+                                  size: 14,
+                                ),
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () =>
+                                    widget.manager.removeMirror(task.id, m),
+                              ),
+                            ],
+                          ),
+                        ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
               if (task.referrer != null && task.referrer!.isNotEmpty) ...[
                 _buildInfoRow(
                   context,
@@ -446,10 +534,201 @@ class _DownloadDetailsScreenState extends State<DownloadDetailsScreen>
                   task.lastModified ?? '--',
                 ),
               ],
+              if (task.bytesPreservedByResume > 0 ||
+                  task.interruptionsRecovered > 0) ...[
+                const Divider(height: 1),
+                _buildTwoColRow(
+                  'Saved by resume',
+                  NetGetUtils.formatBytes(task.bytesPreservedByResume),
+                  'Recovered drops',
+                  '${task.interruptionsRecovered}',
+                ),
+              ],
+              const Divider(height: 1),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      task.isIntegrityVerified
+                          ? Icons.verified_user
+                          : (task.hasChecksumMismatch
+                                ? Icons.gpp_bad
+                                : Icons.security),
+                      size: 16,
+                      color: task.isIntegrityVerified
+                          ? Colors.green
+                          : (task.hasChecksumMismatch
+                                ? Colors.red
+                                : theme.colorScheme.primary),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            task.isIntegrityVerified
+                                ? 'Integrity Verified (${task.checksumAlgorithm ?? 'sha256'})'
+                                : (task.hasChecksumMismatch
+                                      ? 'Checksum Mismatch Warning!'
+                                      : (task.checksumActual != null
+                                            ? 'Calculated ${task.checksumAlgorithm ?? 'sha256'}'
+                                            : 'Checksum & Integrity')),
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: task.hasChecksumMismatch
+                                  ? Colors.red
+                                  : null,
+                            ),
+                          ),
+                          if (task.checksumActual != null)
+                            Text(
+                              task.checksumActual!,
+                              style: const TextStyle(
+                                fontSize: 10,
+                                fontFamily: 'monospace',
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                        ],
+                      ),
+                    ),
+                    TextButton.icon(
+                      icon: const Icon(Icons.check_circle_outline, size: 14),
+                      label: Text(
+                        task.checksumActual == null ? 'Verify' : 'Re-verify',
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                      onPressed: () => _promptVerifyChecksum(context, task),
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
         ),
       ],
+    );
+  }
+
+  Future<void> _promptAddMirror(BuildContext context, DownloadTask task) async {
+    final controller = TextEditingController();
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Add Mirror URL'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(
+            labelText: 'Mirror URL',
+            hintText: 'https://...',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              final url = controller.text.trim();
+              if (url.isNotEmpty) {
+                await widget.manager.addMirror(task.id, url);
+              }
+              if (ctx.mounted) Navigator.of(ctx).pop();
+            },
+            child: const Text('Add'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _promptVerifyChecksum(
+    BuildContext context,
+    DownloadTask task,
+  ) async {
+    final expectedController = TextEditingController(
+      text: task.checksumExpected ?? '',
+    );
+    String selectedAlgorithm = task.checksumAlgorithm ?? 'sha256';
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Verify Checksum'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              DropdownButtonFormField<String>(
+                initialValue: selectedAlgorithm,
+                decoration: const InputDecoration(
+                  labelText: 'Algorithm',
+                  isDense: true,
+                ),
+                items: const [
+                  DropdownMenuItem(value: 'sha256', child: Text('SHA-256')),
+                  DropdownMenuItem(value: 'sha1', child: Text('SHA-1')),
+                  DropdownMenuItem(value: 'md5', child: Text('MD5')),
+                ],
+                onChanged: (val) {
+                  if (val != null) {
+                    setDialogState(() => selectedAlgorithm = val);
+                  }
+                },
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: expectedController,
+                decoration: const InputDecoration(
+                  labelText: 'Expected Checksum (optional)',
+                  hintText: 'Paste expected hash...',
+                  isDense: true,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                Navigator.of(ctx).pop();
+                final expected = expectedController.text.trim();
+                final isMatch = await widget.manager.verifyTaskChecksum(
+                  task.id,
+                  expectedHash: expected.isNotEmpty ? expected : null,
+                  algorithm: selectedAlgorithm,
+                );
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        isMatch
+                            ? 'Checksum matched successfully!'
+                            : (expected.isNotEmpty
+                                  ? 'Checksum mismatch warning!'
+                                  : 'Checksum calculated successfully!'),
+                      ),
+                    ),
+                  );
+                }
+              },
+              child: const Text('Calculate / Verify'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -724,7 +1003,7 @@ class _DownloadDetailsScreenState extends State<DownloadDetailsScreen>
       padding: const EdgeInsets.all(12),
       children: [
         Text(
-          'LIVE TRANSFER SPEED (60 SECONDS)',
+          context.strings.speedLastMinute,
           style: theme.textTheme.labelSmall?.copyWith(
             fontWeight: FontWeight.w700,
             letterSpacing: 0.5,
@@ -737,6 +1016,12 @@ class _DownloadDetailsScreenState extends State<DownloadDetailsScreen>
           child: CustomPaint(
             painter: SpeedGraphPainter(
               samples: speedSamples,
+              backgroundColor: theme.colorScheme.surface,
+              borderColor: theme.colorScheme.outlineVariant,
+              gridColor: theme.colorScheme.outlineVariant,
+              textColor: theme.colorScheme.onSurfaceVariant,
+              peakLabel: context.strings.peakSpeed,
+              nowLabel: context.strings.graphNow,
               isDark: isDark,
               primaryColor: theme.colorScheme.primary,
             ),
@@ -748,7 +1033,7 @@ class _DownloadDetailsScreenState extends State<DownloadDetailsScreen>
             Expanded(
               child: _buildMetricCard(
                 context,
-                'Current Speed',
+                context.strings.currentSpeed,
                 NetGetUtils.formatSpeed(task.speedBytesPerSec),
                 theme.colorScheme.primary,
               ),
@@ -757,7 +1042,7 @@ class _DownloadDetailsScreenState extends State<DownloadDetailsScreen>
             Expanded(
               child: _buildMetricCard(
                 context,
-                'Average Speed',
+                context.strings.averageSpeed,
                 NetGetUtils.formatSpeed(task.averageSpeedBytesPerSec),
                 theme.colorScheme.onSurface,
               ),

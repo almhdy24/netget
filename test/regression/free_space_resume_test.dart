@@ -1,0 +1,61 @@
+import 'dart:io';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:netget/core/segment_planner.dart';
+import 'package:netget/services/multi_connection_downloader.dart';
+import '../support/test_server.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  HttpOverrides.global = null;
+
+  test(
+    'A valid partial file needs free space for remaining bytes only',
+    () async {
+      const totalSize = 1000 * 1024; // 1000 KB total
+      const alreadyDownloaded = 800 * 1024; // 800 KB already on disk
+      const freeDiskSpace =
+          400 *
+          1024; // 400 KB available disk space (plenty for the remaining 200 KB!)
+
+      final server = NetGetTestServer(
+        dataSize: totalSize,
+        validatorMode: ValidatorMode.strongEtag,
+        rangeSupportMode: RangeSupportMode.supported,
+      );
+      await server.start();
+
+      final tempDir = await Directory.systemTemp.createTemp('free_space_test_');
+      final saveFile = File('${tempDir.path}/free_space_resume.bin');
+
+      try {
+        await saveFile.writeAsBytes(server.data.sublist(0, alreadyDownloaded));
+        final downloader = MultiConnectionDownloader(
+          id: 'free_space_task',
+          uri: server.downloadUri,
+          savePath: saveFile.path,
+          connectionCount: 1,
+          etag: server.strongEtag,
+          diskSpaceChecker: (_) async => freeDiskSpace,
+          initialSegments: const [
+            DownloadSegment(
+              index: 0,
+              startByte: 0,
+              endByte: totalSize - 1,
+              downloadedBytes: alreadyDownloaded,
+            ),
+          ],
+          clientFactory: () => HttpClient(),
+        );
+
+        await downloader.start();
+
+        expect(await saveFile.readAsBytes(), server.data);
+      } finally {
+        await server.stop();
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      }
+    },
+  );
+}

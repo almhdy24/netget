@@ -152,24 +152,28 @@ class AlmHdyAnalytics {
   bool get isOptedOut => _isOptedOut;
 
   /// User opt-out from telemetry tracking.
-  Future<void> optOut() async {
+  Future<void> optOut({bool notifyBackend = true}) async {
+    final wasEnabled = !_isOptedOut;
     _isOptedOut = true;
     _queue.clear();
     await _persistState();
     _log('User opted out of telemetry');
+    if (!notifyBackend || !wasEnabled || _projectKey.isEmpty) return;
 
     try {
-      final res = await http.post(
-        Uri.parse(_optOutEndpoint),
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Project-Key': _projectKey,
-        },
-        body: jsonEncode({
-          'installation_id': _installationId,
-          if (_userPseudoId != null) 'user_pseudo_id': _userPseudoId,
-        }),
-      );
+      final res = await http
+          .post(
+            Uri.parse(_optOutEndpoint),
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Project-Key': _projectKey,
+            },
+            body: jsonEncode({
+              'installation_id': _installationId,
+              if (_userPseudoId != null) 'user_pseudo_id': _userPseudoId,
+            }),
+          )
+          .timeout(const Duration(seconds: 5));
       _log('Opt-out notified to backend (HTTP ${res.statusCode})');
     } catch (e) {
       _log('Failed to notify backend of opt-out: $e');

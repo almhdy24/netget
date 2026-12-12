@@ -1,3 +1,4 @@
+import '../../l10n/strings.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,7 +9,10 @@ import '../../core/utils.dart';
 import '../../models/download_status.dart';
 import '../../models/download_task.dart';
 import '../../services/download_manager.dart';
+import '../../services/storage_service.dart';
 import '../details/download_details_screen.dart';
+import 'nearby_share_sheet.dart';
+import 'thread_bar.dart';
 
 class DownloadCard extends StatelessWidget {
   final DownloadTask task;
@@ -116,6 +120,16 @@ class DownloadCard extends StatelessWidget {
           ),
         ),
         const PopupMenuItem(
+          value: 'add_mirror',
+          child: Row(
+            children: [
+              Icon(Icons.alt_route, size: 18),
+              SizedBox(width: 10),
+              Text('Add mirror'),
+            ],
+          ),
+        ),
+        const PopupMenuItem(
           value: 'redownload',
           child: Row(
             children: [
@@ -125,7 +139,17 @@ class DownloadCard extends StatelessWidget {
             ],
           ),
         ),
-        if (task.status.isCompleted)
+        if (task.status.isCompleted) ...[
+          const PopupMenuItem(
+            value: 'nearby_share',
+            child: Row(
+              children: [
+                Icon(Icons.wifi_tethering, size: 18),
+                SizedBox(width: 10),
+                Text('شارك بالقرب (بدون نت)'),
+              ],
+            ),
+          ),
           const PopupMenuItem(
             value: 'share',
             child: Row(
@@ -136,6 +160,7 @@ class DownloadCard extends StatelessWidget {
               ],
             ),
           ),
+        ],
         const PopupMenuItem(
           value: 'properties',
           child: Row(
@@ -196,8 +221,14 @@ class DownloadCard extends StatelessWidget {
         case 'refresh_link':
           _showRefreshLinkDialog(context);
           break;
+        case 'add_mirror':
+          _showAddMirrorDialog(context);
+          break;
         case 'redownload':
           manager.reDownload(task.id);
+          break;
+        case 'nearby_share':
+          NearbyShareSheet.show(context, task);
           break;
         case 'share':
           _shareFile(context);
@@ -306,10 +337,104 @@ class DownloadCard extends StatelessWidget {
     );
   }
 
+  Future<void> _showAddMirrorDialog(BuildContext context) async {
+    final controller = TextEditingController();
+    String? errorMsg;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.alt_route_rounded, size: 20),
+              SizedBox(width: 8),
+              Text('إضافة رابط بديل (Mirror)'),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'أدخل رابطاً بديلاً لـ "${task.fileName}". سينتقل NetGet إليه تلقائياً عند انقطاع الرابط الأساسي.',
+                style: const TextStyle(fontSize: 13),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: controller,
+                autofocus: true,
+                decoration: InputDecoration(
+                  labelText: 'رابط بديل',
+                  hintText: 'https://...',
+                  errorText: errorMsg,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final url = controller.text.trim();
+                if (url.isEmpty) return;
+                try {
+                  await manager.addMirror(task.id, url);
+                  if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('تمت إضافة الرابط البديل بنجاح'),
+                      ),
+                    );
+                  }
+                } catch (e) {
+                  setDialogState(() {
+                    errorMsg = e.toString().replaceFirst('Exception: ', '');
+                  });
+                }
+              },
+              child: const Text('إضافة'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final notifier = manager.getTaskNotifier(task.id);
+    if (notifier == null) {
+      final content = isDense
+          ? _buildDenseRow(context, task)
+          : _buildCard(context, task);
+      return Dismissible(
+        key: ValueKey('dismiss_${task.id}'),
+        direction: DismissDirection.endToStart,
+        confirmDismiss: (direction) => _confirmDelete(context),
+        background: Container(
+          alignment: Alignment.centerRight,
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.error,
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: const Icon(
+            Icons.delete_outline,
+            color: Colors.white,
+            size: 22,
+          ),
+        ),
+        child: content,
+      );
+    }
+
     return ValueListenableBuilder<DownloadTask>(
-      valueListenable: manager.getTaskNotifier(task.id),
+      valueListenable: notifier,
       builder: (context, currentTask, _) {
         final content = isDense
             ? _buildDenseRow(context, currentTask)
@@ -454,7 +579,7 @@ class DownloadCard extends StatelessWidget {
                     ? NetGetUtils.formatSpeed(currentTask.speedBytesPerSec)
                     : (currentTask.status.isCompleted
                           ? 'Done'
-                          : currentTask.status.label),
+                          : _localizedStatus(context, currentTask.status)),
                 textDirection: TextDirection.ltr,
                 textAlign: TextAlign.end,
                 maxLines: 1,
@@ -508,24 +633,13 @@ class DownloadCard extends StatelessWidget {
     final theme = Theme.of(context);
     final statusColor = _getStatusColor(context, currentTask.status);
     final fileIcon = NetGetUtils.getFileTypeIcon(currentTask.fileName);
-    final uri = Uri.tryParse(currentTask.url);
-    final host = uri?.host ?? '';
-
-    return Card(
-      elevation: 0,
-      margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(6),
-        side: BorderSide(
-          color: isSelected
-              ? theme.colorScheme.primary
-              : theme.colorScheme.outlineVariant,
-          width: isSelected ? 1.5 : 1.0,
-        ),
-      ),
+    return Material(
       color: isSelected
-          ? theme.colorScheme.primary.withValues(alpha: 0.05)
+          ? theme.colorScheme.primaryContainer
           : theme.colorScheme.surface,
+      shape: Border(
+        bottom: BorderSide(color: theme.colorScheme.outlineVariant),
+      ),
       child: InkWell(
         borderRadius: BorderRadius.circular(6),
         onTap: () {
@@ -583,41 +697,27 @@ class DownloadCard extends StatelessWidget {
                             fontSize: 13,
                           ),
                         ),
-                        if (host.isNotEmpty) ...[
-                          const SizedBox(height: 1),
-                          Text(
-                            host,
-                            textDirection: TextDirection.ltr,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                              fontSize: 10.5,
-                            ),
-                          ),
-                        ],
+                        _buildStatusLabel(context, currentTask, statusColor),
                       ],
                     ),
                   ),
                   const SizedBox(width: 8),
-                  _buildStatusBadge(currentTask, statusColor),
-                  const SizedBox(width: 4),
                   _buildQuickActionButton(context, currentTask, statusColor),
                 ],
               ),
 
-              const SizedBox(height: 6),
-
-              // Progress bar (3.5dp)
-              _buildProgressBar(context, currentTask, statusColor),
-
-              const SizedBox(height: 5),
+              if (!currentTask.status.isCompleted) ...[
+                const SizedBox(height: 6),
+                _buildProgressBar(context, currentTask, statusColor),
+                const SizedBox(height: 5),
+              ],
 
               // Progress info & stats row
               _buildStatsRow(context, currentTask, statusColor),
 
-              // Error message if failed
-              if (currentTask.status.isFailed &&
+              // Error or special notice message if failed or paused with error
+              if ((currentTask.status.isFailed ||
+                      currentTask.status.isPaused) &&
                   currentTask.errorMessage != null &&
                   currentTask.errorMessage!.isNotEmpty) ...[
                 const SizedBox(height: 6),
@@ -627,27 +727,43 @@ class DownloadCard extends StatelessWidget {
                     vertical: 4,
                   ),
                   decoration: BoxDecoration(
-                    color: theme.colorScheme.error.withValues(alpha: 0.08),
+                    color:
+                        (currentTask.pauseReason == 'html_instead_of_file'
+                                ? Colors.orange
+                                : theme.colorScheme.error)
+                            .withValues(alpha: 0.08),
                     borderRadius: BorderRadius.circular(4),
                     border: Border.all(
-                      color: theme.colorScheme.error.withValues(alpha: 0.25),
+                      color:
+                          (currentTask.pauseReason == 'html_instead_of_file'
+                                  ? Colors.orange
+                                  : theme.colorScheme.error)
+                              .withValues(alpha: 0.25),
                       width: 0.8,
                     ),
                   ),
                   child: Row(
                     children: [
                       Icon(
-                        Icons.error_outline,
+                        currentTask.pauseReason == 'html_instead_of_file'
+                            ? Icons.warning_amber_rounded
+                            : Icons.error_outline,
                         size: 13,
-                        color: theme.colorScheme.error,
+                        color: currentTask.pauseReason == 'html_instead_of_file'
+                            ? Colors.orange.shade800
+                            : theme.colorScheme.error,
                       ),
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
-                          currentTask.errorMessage!,
+                          _errorText(context, currentTask),
                           style: TextStyle(
                             fontSize: 10.5,
-                            color: theme.colorScheme.error,
+                            color:
+                                currentTask.pauseReason ==
+                                    'html_instead_of_file'
+                                ? Colors.orange.shade800
+                                : theme.colorScheme.error,
                           ),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
@@ -656,6 +772,71 @@ class DownloadCard extends StatelessWidget {
                     ],
                   ),
                 ),
+                if (currentTask.pauseReason == 'html_instead_of_file') ...[
+                  const SizedBox(height: 5),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.open_in_browser, size: 13),
+                        label: Text(
+                          context.strings.browseFileLink,
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        onPressed: () => manager.openInBrowser(currentTask.url),
+                      ),
+                      FilledButton.tonalIcon(
+                        icon: const Icon(Icons.refresh, size: 13),
+                        label: Text(
+                          context.strings.refreshFileLink,
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                        style: FilledButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        onPressed: () => _showRefreshLinkDialog(context),
+                      ),
+                    ],
+                  ),
+                ] else if (currentTask.pauseReason == 'urlExpired') ...[
+                  const SizedBox(height: 5),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      FilledButton.tonalIcon(
+                        icon: const Icon(Icons.refresh, size: 13),
+                        label: Text(
+                          context.strings.refreshFileLink,
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                        style: FilledButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        onPressed: () => _showRefreshLinkDialog(context),
+                      ),
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.alt_route, size: 13),
+                        label: const Text(
+                          'إضافة رابط بديل',
+                          style: TextStyle(fontSize: 11),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        onPressed: () => _showAddMirrorDialog(context),
+                      ),
+                    ],
+                  ),
+                ],
               ],
             ],
           ),
@@ -675,21 +856,21 @@ class DownloadCard extends StatelessWidget {
 
     if (currentTask.status == DownloadStatus.downloading) {
       icon = Icons.pause;
-      tooltip = 'Pause';
+      tooltip = context.strings.pause;
       onPressed = () => manager.pauseDownload(currentTask.id);
     } else if (currentTask.status == DownloadStatus.paused ||
         currentTask.status == DownloadStatus.queued) {
       icon = Icons.play_arrow;
-      tooltip = 'Resume';
+      tooltip = context.strings.resume;
       onPressed = () => manager.resumeDownload(currentTask.id);
     } else if (currentTask.status.isFailed ||
         currentTask.status == DownloadStatus.cancelled) {
       icon = Icons.refresh;
-      tooltip = 'Retry';
+      tooltip = context.strings.retry;
       onPressed = () => manager.retryDownload(currentTask.id);
     } else {
       icon = Icons.folder_open;
-      tooltip = 'Open';
+      tooltip = context.strings.open;
       onPressed = () => _openFile(context);
     }
 
@@ -697,34 +878,62 @@ class DownloadCard extends StatelessWidget {
       onPressed: onPressed,
       tooltip: tooltip,
       icon: Icon(icon, size: 16),
-      visualDensity: VisualDensity.compact,
       padding: EdgeInsets.zero,
-      constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
     );
   }
 
-  Widget _buildStatusBadge(DownloadTask currentTask, Color color) {
-    var label = currentTask.status.label;
-    if (currentTask.status.isFailed &&
-        (currentTask.errorMessage?.contains('waiting for network') == true ||
-            currentTask.errorMessage?.contains('في انتظار الشبكة') == true)) {
-      label = 'Waiting for network';
+  String _errorText(BuildContext context, DownloadTask task) {
+    final arabic = Directionality.of(context) == TextDirection.rtl;
+    return switch (task.pauseReason) {
+      'html_instead_of_file' =>
+        arabic
+            ? 'فتح الرابط صفحة ويب. افتح الصفحة أو حدّث الرابط.'
+            : 'The link returned a web page. Open it or update the link.',
+      'urlExpired' =>
+        arabic
+            ? 'انتهت صلاحية الرابط. حدّثه لاستئناف التنزيل.'
+            : 'Link expired. Update it to resume.',
+      'storage' =>
+        arabic
+            ? 'حرّر مساحة تخزين، ثم استأنف التنزيل.'
+            : 'Free up storage, then resume.',
+      'checksumMismatch' =>
+        arabic
+            ? 'الملف لا يطابق البصمة المتوقعة. نزّله مجدداً.'
+            : 'Checksum mismatch. Download the file again.',
+      _ => task.errorMessage ?? '',
+    };
+  }
+
+  String _localizedStatus(BuildContext context, DownloadStatus status) {
+    final strings = context.strings;
+    return switch (status) {
+      DownloadStatus.downloading => strings.activeDownloads,
+      DownloadStatus.paused => strings.pausedDownloads,
+      DownloadStatus.queued => strings.queuedDownloads,
+      DownloadStatus.completed => strings.completedDownloads,
+      DownloadStatus.failed => strings.failedDownloads,
+      DownloadStatus.cancelled => strings.cancelledDownloads,
+    };
+  }
+
+  Widget _buildStatusLabel(
+    BuildContext context,
+    DownloadTask task,
+    Color color,
+  ) {
+    var label = _localizedStatus(context, task.status);
+    if (task.status.isFailed &&
+        (task.errorMessage?.contains('waiting for network') == true ||
+            task.errorMessage?.contains('في انتظار الشبكة') == true)) {
+      label = context.strings.waitingForNetwork;
     }
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: color.withValues(alpha: 0.3), width: 0.8),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 10.5,
-          fontWeight: FontWeight.w600,
-          color: color,
-        ),
-      ),
+    return Text(
+      label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: color),
     );
   }
 
@@ -733,6 +942,19 @@ class DownloadCard extends StatelessWidget {
     DownloadTask currentTask,
     Color statusColor,
   ) {
+    if (currentTask.segments.isNotEmpty &&
+        currentTask.totalBytes > 0 &&
+        (currentTask.status == DownloadStatus.downloading ||
+            currentTask.status == DownloadStatus.paused)) {
+      return ThreadBar(
+        segments: currentTask.segments,
+        totalBytes: currentTask.totalBytes,
+        downloadedBytes: currentTask.downloadedBytes,
+        isDownloading: currentTask.status == DownloadStatus.downloading,
+        height: 4.0,
+      );
+    }
+
     final progress = currentTask.status.isCompleted
         ? 1.0
         : (currentTask.status.isFailed || currentTask.status.isCancelled)
@@ -768,7 +990,9 @@ class DownloadCard extends StatelessWidget {
       children: [
         Flexible(
           child: Text(
-            currentTask.totalBytes > 0
+            currentTask.status.isCompleted
+                ? downloadedStr
+                : currentTask.totalBytes > 0
                 ? '$downloadedStr / $totalStr${percentageStr != null ? ' ($percentageStr)' : ''}'
                 : downloadedStr,
             textDirection: TextDirection.ltr,
@@ -819,25 +1043,15 @@ class DownloadCard extends StatelessWidget {
               ],
             ),
           ),
-        ] else if (currentTask.status == DownloadStatus.completed) ...[
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.check, size: 12, color: statusColor),
-              const SizedBox(width: 2),
-              Text(
-                'Complete',
-                style: TextStyle(
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w600,
-                  color: statusColor,
-                ),
-              ),
-            ],
-          ),
         ] else if (currentTask.status == DownloadStatus.paused) ...[
           Text(
-            currentTask.resumable ? 'Resumable' : 'No-Resume',
+            currentTask.resumable
+                ? (Directionality.of(context) == TextDirection.rtl
+                      ? 'يمكن الاستئناف'
+                      : 'Resumable')
+                : (Directionality.of(context) == TextDirection.rtl
+                      ? 'يبدأ من جديد'
+                      : 'Restarts from zero'),
             style: theme.textTheme.bodySmall?.copyWith(
               fontSize: 10.5,
               color: currentTask.resumable
@@ -862,6 +1076,22 @@ class DownloadCard extends StatelessWidget {
     }
 
     try {
+      if (Platform.isAndroid) {
+        final opened = await StorageService.instance.openFile(task.savePath);
+        if (!opened && context.mounted) {
+          final arabic = Directionality.of(context) == TextDirection.rtl;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                arabic
+                    ? 'تعذّر فتح الملف. جرّب مشاركته مع تطبيق آخر.'
+                    : 'Could not open the file. Try sharing it with another app.',
+              ),
+            ),
+          );
+        }
+        return;
+      }
       final result = await OpenFilex.open(task.savePath);
       if (result.type != ResultType.done && context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

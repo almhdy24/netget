@@ -1,3 +1,5 @@
+import '../../l10n/strings.dart';
+import '../widgets/brand_mark.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../core/constants.dart';
@@ -12,17 +14,9 @@ Future<void> showNetGetAboutDialog(BuildContext context) {
       return AlertDialog(
         title: Row(
           children: [
-            Container(
-              width: 28,
-              height: 28,
-              decoration: BoxDecoration(
-                color: colorScheme.primary,
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: const Icon(Icons.download, color: Colors.white, size: 18),
-            ),
+            const NetGetMark(),
             const SizedBox(width: 10),
-            const Text(NetGetConstants.appName),
+            Flexible(child: Text(ctx.strings.appName)),
           ],
         ),
         content: Column(
@@ -30,7 +24,7 @@ Future<void> showNetGetAboutDialog(BuildContext context) {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              NetGetConstants.appFullName,
+              ctx.strings.appFullName,
               style: theme.textTheme.titleSmall?.copyWith(
                 fontWeight: FontWeight.w600,
               ),
@@ -42,13 +36,6 @@ Future<void> showNetGetAboutDialog(BuildContext context) {
                 color: colorScheme.onSurfaceVariant,
               ),
             ),
-            const SizedBox(height: 12),
-            Text(
-              'A fast, compact Android download manager inspired by classic desktop tools (IDM & FDM). '
-              'Features multi-connection segmented downloads, live 60-sample speed graph, '
-              'connection map, and resilient queue management.',
-              style: theme.textTheme.bodySmall?.copyWith(height: 1.4),
-            ),
           ],
         ),
         actions: [
@@ -58,7 +45,7 @@ Future<void> showNetGetAboutDialog(BuildContext context) {
           ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Close'),
+            child: Text(ctx.strings.close),
           ),
         ],
       );

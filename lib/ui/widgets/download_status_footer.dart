@@ -1,3 +1,4 @@
+import '../../l10n/strings.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../core/constants.dart';
@@ -51,23 +52,26 @@ class _DownloadStatusFooterState extends State<DownloadStatusFooter> {
 
   @override
   Widget build(BuildContext context) {
+    final strings = context.strings;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final countLabelWidth = MediaQuery.sizeOf(context).width * 0.25;
     final statusColors = theme.statusColors;
 
     return ListenableBuilder(
       listenable: widget.manager,
       builder: (context, _) {
-        final activeCount = widget.manager.activeTasks.length;
         final queuedCount = widget.manager.queuedCount;
+        final activeCount = widget.manager.activeTasks.length - queuedCount;
         final totalSpeed = widget.manager.currentTotalSpeed;
         final isDownloading = totalSpeed > 0;
 
         return Container(
-          height: 30,
+          height: 48,
           padding: const EdgeInsetsDirectional.symmetric(horizontal: 12),
           decoration: BoxDecoration(
-            color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+            color: colorScheme.surface,
             border: Border(
               top: BorderSide(color: colorScheme.outlineVariant, width: 0.8),
             ),
@@ -89,12 +93,17 @@ class _DownloadStatusFooterState extends State<DownloadStatusFooter> {
                     ),
                   ),
                   const SizedBox(width: 6),
-                  Text(
-                    'Active: $activeCount',
-                    style: NetGetUtils.tabularStyle(
-                      theme.textTheme.bodySmall?.copyWith(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: countLabelWidth),
+                    child: Text(
+                      rtl ? 'نشطة: $activeCount' : 'Active: $activeCount',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: NetGetUtils.tabularStyle(
+                        theme.textTheme.bodySmall?.copyWith(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     ),
                   ),
@@ -106,12 +115,17 @@ class _DownloadStatusFooterState extends State<DownloadStatusFooter> {
               const SizedBox(width: 10),
 
               // Queued count
-              Text(
-                'Queued: $queuedCount',
-                style: NetGetUtils.tabularStyle(
-                  theme.textTheme.bodySmall?.copyWith(
-                    fontSize: 11,
-                    color: colorScheme.onSurfaceVariant,
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: countLabelWidth),
+                child: Text(
+                  rtl ? 'في الانتظار: $queuedCount' : 'Queued: $queuedCount',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: NetGetUtils.tabularStyle(
+                    theme.textTheme.bodySmall?.copyWith(
+                      fontSize: 11,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ),
@@ -121,9 +135,11 @@ class _DownloadStatusFooterState extends State<DownloadStatusFooter> {
               const SizedBox(width: 10),
 
               // Total Speed
-              Flexible(
+              Expanded(
                 child: Text(
-                  isDownloading ? NetGetUtils.formatSpeed(totalSpeed) : 'Idle',
+                  isDownloading
+                      ? NetGetUtils.formatSpeed(totalSpeed)
+                      : strings.idle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: NetGetUtils.tabularStyle(
@@ -138,12 +154,11 @@ class _DownloadStatusFooterState extends State<DownloadStatusFooter> {
                 ),
               ),
 
-              const Spacer(),
-
               // Free Disk Space
-              if (_freeDiskBytes != null) ...[
+              if (_freeDiskBytes != null &&
+                  MediaQuery.sizeOf(context).width >= 600) ...[
                 Text(
-                  'Free: ${NetGetUtils.formatBytes(_freeDiskBytes!)}',
+                  '${rtl ? 'المتاح' : 'Free'}: ${NetGetUtils.formatBytes(_freeDiskBytes!)}',
                   style: NetGetUtils.tabularStyle(
                     theme.textTheme.bodySmall?.copyWith(
                       fontSize: 11,
@@ -158,11 +173,8 @@ class _DownloadStatusFooterState extends State<DownloadStatusFooter> {
 
               // Reports button
               IconButton(
-                visualDensity: VisualDensity.compact,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
                 icon: const Icon(Icons.bar_chart_outlined, size: 16),
-                tooltip: 'Statistics & Reports',
+                tooltip: strings.statistics,
                 onPressed: () {
                   AnalyticsService.trackStatsViewed(view: 'status_footer');
                   Navigator.of(context).push(

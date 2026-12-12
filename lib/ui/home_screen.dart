@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../core/constants.dart';
+import '../core/design_tokens.dart';
+import '../l10n/strings.dart';
+import '../core/utils.dart';
 import '../data/settings_repository.dart';
 import '../models/download_status.dart';
 import '../models/download_task.dart';
@@ -9,6 +13,7 @@ import '../services/notification_permission_service.dart';
 import 'details/download_details_screen.dart';
 import 'dialogs/about_dialog.dart';
 import 'dialogs/analytics_prompt_dialog.dart';
+import 'dialogs/batch_add_dialog.dart';
 import 'dialogs/queue_scheduler_dialog.dart';
 import 'dialogs/theme_dialog.dart';
 import 'settings/settings_dialog.dart';
@@ -21,6 +26,8 @@ import 'widgets/download_status_footer.dart';
 import 'widgets/empty_state_view.dart';
 import 'widgets/notification_permission_banner.dart';
 import 'widgets/selection_action_bar.dart';
+import 'widgets/brand_mark.dart';
+import 'widgets/thread_empty_state.dart';
 
 enum _FilterTab { all, active, completed, queued, paused, failed }
 
@@ -31,6 +38,7 @@ class HomeScreen extends StatefulWidget {
   final ValueNotifier<ThemeMode> themeModeNotifier;
   final NotificationPermissionService? permissionService;
   final SettingsRepository? settingsRepository;
+  final ValueChanged<String>? onLanguageChanged;
 
   const HomeScreen({
     super.key,
@@ -38,13 +46,14 @@ class HomeScreen extends StatefulWidget {
     required this.themeModeNotifier,
     this.permissionService,
     this.settingsRepository,
+    this.onLanguageChanged,
   });
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   _FilterTab _selectedTab = _FilterTab.all;
   DownloadCategory _selectedCategory = DownloadCategory.all;
   _SortOption _sortOption = _SortOption.dateDesc;
@@ -58,10 +67,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
   String? _selectedTaskId;
   late final NotificationPermissionService _permissionService;
+  String? _lastCheckedClipboard;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     AnalyticsService.screenView('home');
     _permissionService =
         widget.permissionService ?? NotificationPermissionService();
@@ -70,7 +81,15 @@ class _HomeScreenState extends State<HomeScreen> {
       if (mounted && widget.settingsRepository != null) {
         showFirstRunAnalyticsPrompt(context, widget.settingsRepository!);
       }
+      _checkClipboard();
     });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _checkClipboard();
+    }
   }
 
   void _onPermissionChanged() {
@@ -79,9 +98,72 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _permissionService.removeListener(_onPermissionChanged);
     _searchController.dispose();
     super.dispose();
+  }
+
+  Future<void> _checkClipboard() async {
+    try {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      final text = data?.text?.trim();
+      if (text == null || text.isEmpty) return;
+      if (text == _lastCheckedClipboard) return;
+      _lastCheckedClipboard = text;
+
+      final lines = text
+          .split(RegExp(r'[\r\n]+'))
+          .map((l) => l.trim())
+          .where((l) => l.startsWith('http://') || l.startsWith('https://'))
+          .toList();
+
+      if (lines.length > 1) {
+        if (!mounted) return;
+        final isRtl = Directionality.of(context) == TextDirection.rtl;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              isRtl
+                  ? 'روابط متعددة في الحافظة (${lines.length} رابط)'
+                  : 'Multiple links in clipboard (${lines.length} URLs)',
+            ),
+            action: SnackBarAction(
+              label: isRtl ? 'إضافة دفعة' : 'Batch Add',
+              onPressed: () => _showBatchAddDialog(initialText: text),
+            ),
+            duration: const Duration(seconds: 4),
+          ),
+        );
+      } else if (lines.length == 1) {
+        final url = lines.first;
+        final fileName = NetGetUtils.extractFileNameFromUrl(url);
+        if (!mounted) return;
+        final isRtl = Directionality.of(context) == TextDirection.rtl;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              isRtl
+                  ? 'رابط في الحافظة: ${NetGetUtils.middleEllipsis(fileName, maxLength: 25)}'
+                  : 'Link in clipboard: ${NetGetUtils.middleEllipsis(fileName, maxLength: 25)}',
+            ),
+            action: SnackBarAction(
+              label: isRtl ? 'تحميل' : 'Download',
+              onPressed: () => _showAddSheet(initialUrl: url),
+            ),
+            duration: const Duration(seconds: 4),
+          ),
+        );
+      }
+    } catch (_) {}
+  }
+
+  void _showBatchAddDialog({String? initialText}) {
+    BatchAddDialog.show(
+      context,
+      manager: widget.manager,
+      initialText: initialText,
+    );
   }
 
   void _showAddSheet({String? initialUrl}) {
@@ -110,7 +192,9 @@ class _HomeScreenState extends State<HomeScreen> {
       case _FilterTab.all:
         break;
       case _FilterTab.active:
-        list = list.where((t) => !t.status.isCompleted).toList();
+        list = list
+            .where((t) => t.status == DownloadStatus.downloading)
+            .toList();
         break;
       case _FilterTab.completed:
         list = list.where((t) => t.status.isCompleted).toList();
@@ -325,10 +409,13 @@ class _HomeScreenState extends State<HomeScreen> {
                     DesktopToolbar(
                       manager: widget.manager,
                       onAddLink: () => _showAddSheet(),
+                      onBatchAdd: () => _showBatchAddDialog(),
                       onOpenSettings: () => SettingsDialog.show(
                         context,
                         settingsRepository: widget.settingsRepository,
                         themeModeNotifier: widget.themeModeNotifier,
+                        manager: widget.manager,
+                        onLanguageChanged: widget.onLanguageChanged,
                       ),
                       isSelectionMode: _isSelectionMode,
                       onDeleteSelected: _bulkDelete,
@@ -349,7 +436,10 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
 
                     // Compact status footer
-                    DownloadStatusFooter(manager: widget.manager),
+                    SafeArea(
+                      top: false,
+                      child: DownloadStatusFooter(manager: widget.manager),
+                    ),
                   ],
                 ),
               );
@@ -361,6 +451,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   PreferredSizeWidget _buildStandardAppBar(BuildContext context) {
+    final strings = context.strings;
     if (_isSearchOpen) {
       return AppBar(
         leading: IconButton(
@@ -377,8 +468,8 @@ class _HomeScreenState extends State<HomeScreen> {
           controller: _searchController,
           autofocus: true,
           style: const TextStyle(fontSize: 14),
-          decoration: const InputDecoration(
-            hintText: 'Search downloads by name or URL...',
+          decoration: InputDecoration(
+            hintText: strings.searchHint,
             border: InputBorder.none,
           ),
           onChanged: (q) => setState(() => _searchQuery = q.trim()),
@@ -397,25 +488,18 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     return AppBar(
+      titleSpacing: ThreadTokens.space12,
       title: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 24,
-            height: 24,
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.primary,
-              borderRadius: BorderRadius.circular(4),
-            ),
-            child: const Icon(Icons.download, size: 16, color: Colors.white),
-          ),
-          const SizedBox(width: 8),
-          const Flexible(
+          const NetGetMark(),
+          const SizedBox(width: ThreadTokens.space8),
+          Flexible(
             child: Text(
-              NetGetConstants.appName,
-              maxLines: 1,
+              strings.appName,
+              textDirection: TextDirection.ltr,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              style: Theme.of(context).textTheme.titleMedium,
             ),
           ),
         ],
@@ -423,52 +507,69 @@ class _HomeScreenState extends State<HomeScreen> {
       actions: [
         IconButton(
           icon: const Icon(Icons.search, size: 20),
-          tooltip: 'Search',
+          tooltip: strings.search,
           onPressed: () => setState(() => _isSearchOpen = true),
         ),
         PopupMenuButton<_SortOption>(
           icon: const Icon(Icons.sort, size: 20),
-          tooltip: 'Sort by',
+          tooltip: strings.sort,
           initialValue: _sortOption,
           onSelected: (opt) => setState(() => _sortOption = opt),
-          itemBuilder: (context) => const [
+          itemBuilder: (context) => [
             PopupMenuItem(
               value: _SortOption.dateDesc,
-              child: Text('Date (Newest first)'),
+              child: Text(strings.newest),
             ),
             PopupMenuItem(
               value: _SortOption.dateAsc,
-              child: Text('Date (Oldest first)'),
+              child: Text(strings.oldest),
             ),
             PopupMenuItem(
               value: _SortOption.nameAsc,
-              child: Text('File Name (A-Z)'),
+              child: Text(strings.byName),
             ),
             PopupMenuItem(
               value: _SortOption.sizeDesc,
-              child: Text('Size (Largest first)'),
+              child: Text(strings.largest),
             ),
             PopupMenuItem(
               value: _SortOption.speedDesc,
-              child: Text('Speed (Fastest first)'),
+              child: Text(strings.fastest),
             ),
           ],
         ),
-        IconButton(
-          icon: const Icon(Icons.schedule, size: 20),
-          tooltip: 'Queue scheduler',
-          onPressed: () => showQueueSchedulerDialog(context, widget.manager),
+        PopupMenuButton<DownloadCategory>(
+          icon: const Icon(Icons.filter_list),
+          tooltip: strings.fileType,
+          initialValue: _selectedCategory,
+          onSelected: (category) =>
+              setState(() => _selectedCategory = category),
+          itemBuilder: (context) => [
+            for (final category in DownloadCategory.values)
+              PopupMenuItem(
+                value: category,
+                child: Text(localizedCategory(strings, category)),
+              ),
+          ],
         ),
-        IconButton(
-          icon: const Icon(Icons.palette_outlined, size: 20),
-          tooltip: 'Theme',
-          onPressed: () =>
-              showThemeSelectionDialog(context, widget.themeModeNotifier),
-        ),
-        IconButton(
-          icon: const Icon(Icons.info_outline, size: 20),
-          tooltip: 'About NetGet',
-          onPressed: () => showNetGetAboutDialog(context),
+        PopupMenuButton<VoidCallback>(
+          tooltip: strings.moreActions,
+          onSelected: (action) => action(),
+          itemBuilder: (context) => [
+            PopupMenuItem(
+              value: () => showQueueSchedulerDialog(context, widget.manager),
+              child: Text(strings.queueScheduler),
+            ),
+            PopupMenuItem(
+              value: () =>
+                  showThemeSelectionDialog(context, widget.themeModeNotifier),
+              child: Text(strings.theme),
+            ),
+            PopupMenuItem(
+              value: () => showNetGetAboutDialog(context),
+              child: Text(strings.aboutApp),
+            ),
+          ],
         ),
       ],
     );
@@ -493,7 +594,15 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
 
             // Middle: Task list
-            Expanded(flex: 5, child: _buildTaskList(context, filteredTasks)),
+            Expanded(
+              flex: 5,
+              child: Column(
+                children: [
+                  _buildFilterTabBar(context),
+                  Expanded(child: _buildTaskList(context, filteredTasks)),
+                ],
+              ),
+            ),
 
             // Right: Detail pane if a task is selected
             if (_selectedTaskId != null) ...[
@@ -518,22 +627,9 @@ class _HomeScreenState extends State<HomeScreen> {
       listenable: widget.manager,
       builder: (context, _) {
         final filteredTasks = _getFilteredTasks();
-        final counts = _getCategoryCounts();
-
         return Column(
           children: [
-            // Category choice chips
-            CategorySidebar(
-              isRail: false,
-              selectedCategory: _selectedCategory,
-              categoryCounts: counts,
-              onCategorySelected: (cat) =>
-                  setState(() => _selectedCategory = cat),
-            ),
-
-            // Filter Tabs (All, Active, Completed, Queued, Paused, Failed)
             _buildFilterTabBar(context),
-
             // Download list
             Expanded(child: _buildTaskList(context, filteredTasks)),
           ],
@@ -543,49 +639,60 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildFilterTabBar(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    return Container(
-      height: 32,
-      decoration: BoxDecoration(
-        color: colorScheme.surface,
-        border: Border(
-          bottom: BorderSide(color: colorScheme.outlineVariant, width: 0.8),
-        ),
-      ),
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        children: [
-          for (final tab in _FilterTab.values)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 2),
-              child: TextButton(
-                onPressed: () => setState(() => _selectedTab = tab),
-                style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  minimumSize: const Size(0, 26),
-                  backgroundColor: _selectedTab == tab
-                      ? colorScheme.primary.withValues(alpha: 0.1)
-                      : Colors.transparent,
-                ),
-                child: Text(
-                  tab.name.toUpperCase(),
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: _selectedTab == tab
-                        ? FontWeight.w700
-                        : FontWeight.w500,
-                    color: _selectedTab == tab
-                        ? colorScheme.primary
-                        : colorScheme.onSurfaceVariant,
+    final colors = Theme.of(context).colorScheme;
+    final strings = context.strings;
+    final labels = {
+      _FilterTab.all: strings.categoryAll,
+      _FilterTab.active: strings.activeDownloads,
+      _FilterTab.completed: strings.completedDownloads,
+      _FilterTab.queued: strings.queuedDownloads,
+      _FilterTab.paused: strings.pausedDownloads,
+      _FilterTab.failed: strings.failedDownloads,
+    };
+    return ColoredBox(
+      color: colors.surface,
+      child: SizedBox(
+        height: 48,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: ThreadTokens.space8),
+          children: [
+            for (final tab in _FilterTab.values)
+              Semantics(
+                selected: _selectedTab == tab,
+                child: InkWell(
+                  onTap: () => setState(() => _selectedTab = tab),
+                  child: Container(
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: ThreadTokens.space12,
+                    ),
+                    decoration: BoxDecoration(
+                      border: Border(
+                        bottom: BorderSide(
+                          width: 2,
+                          color: _selectedTab == tab
+                              ? colors.primary
+                              : colors.outlineVariant,
+                        ),
+                      ),
+                    ),
+                    child: Text(
+                      labels[tab]!,
+                      style: TextStyle(
+                        color: _selectedTab == tab
+                            ? colors.primary
+                            : colors.onSurfaceVariant,
+                        fontWeight: _selectedTab == tab
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                      ),
+                    ),
                   ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -594,18 +701,19 @@ class _HomeScreenState extends State<HomeScreen> {
     BuildContext context,
     List<DownloadTask> filteredTasks,
   ) {
+    final strings = context.strings;
     if (filteredTasks.isEmpty) {
+      if (_searchQuery.isEmpty && widget.manager.tasks.isEmpty) {
+        return ThreadEmptyState(
+          onPasteUrl: (url) => _showAddSheet(initialUrl: url),
+        );
+      }
       return EmptyStateView(
         icon: Icons.inbox_outlined,
         title: _searchQuery.isNotEmpty
-            ? 'No matching downloads'
-            : 'No downloads in this category',
-        message: _searchQuery.isNotEmpty
-            ? 'Try searching with a different term'
-            : 'Add a new download URL using the toolbar above.',
-        buttonText: 'Add URL',
-        onButtonPressed: () => _showAddSheet(),
-        onPasteUrl: (url) => _showAddSheet(initialUrl: url),
+            ? strings.noMatches
+            : strings.filteredEmpty,
+        message: localizedCategory(strings, _selectedCategory),
       );
     }
 

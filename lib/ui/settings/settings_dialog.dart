@@ -1,24 +1,35 @@
+import '../../l10n/strings.dart';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import '../../core/constants.dart';
 import '../../data/settings_repository.dart';
 import '../../models/app_settings.dart';
 import '../../services/analytics_service.dart';
+import '../../services/download_manager.dart';
+import 'budget_screen.dart';
+import 'keep_alive_screen.dart';
 
 /// Desktop-style Preferences / Settings dialog.
 class SettingsDialog extends StatefulWidget {
   final SettingsRepository settingsRepository;
   final ValueNotifier<ThemeMode> themeModeNotifier;
+  final DownloadManager? manager;
+  final ValueChanged<String>? onLanguageChanged;
 
   const SettingsDialog({
     super.key,
     required this.settingsRepository,
     required this.themeModeNotifier,
+    this.manager,
+    this.onLanguageChanged,
   });
 
   static Future<void> show(
     BuildContext context, {
     SettingsRepository? settingsRepository,
     required ValueNotifier<ThemeMode> themeModeNotifier,
+    DownloadManager? manager,
+    ValueChanged<String>? onLanguageChanged,
   }) {
     AnalyticsService.screenView('settings');
     return showDialog<void>(
@@ -26,6 +37,8 @@ class SettingsDialog extends StatefulWidget {
       builder: (_) => SettingsDialog(
         settingsRepository: settingsRepository ?? SettingsRepository(),
         themeModeNotifier: themeModeNotifier,
+        manager: manager,
+        onLanguageChanged: onLanguageChanged,
       ),
     );
   }
@@ -57,6 +70,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
   Future<void> _updateSettings(AppSettings updated) async {
     setState(() => _settings = updated);
     await widget.settingsRepository.saveSettings(updated);
+    widget.manager?.updateSettings(updated);
   }
 
   @override
@@ -165,11 +179,115 @@ class _SettingsDialogState extends State<SettingsDialog> {
                         );
                       },
                     ),
+                    SwitchListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        isArabic
+                            ? 'استئناف التحميلات المنقطعة تلقائياً'
+                            : 'Auto-resume interrupted downloads',
+                        style: const TextStyle(fontSize: 12.5),
+                      ),
+                      subtitle: Text(
+                        isArabic
+                            ? 'إعادة جدولة التحميلات غير المكتملة تلقائياً عند إعادة فتح التطبيق'
+                            : 'Automatically resume incomplete tasks when reopening the app',
+                        style: const TextStyle(fontSize: 10.5),
+                      ),
+                      value: _settings.autoResumeInterrupted,
+                      onChanged: (val) {
+                        _updateSettings(
+                          _settings.copyWith(autoResumeInterrupted: val),
+                        );
+                        AnalyticsService.trackSettingChanged(
+                          settingName: 'auto_resume_interrupted',
+                          settingValue: '$val',
+                        );
+                      },
+                    ),
+                    if (Platform.isAndroid) ...[
+                      ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(
+                          Icons.donut_large,
+                          color: colorScheme.primary,
+                          size: 20,
+                        ),
+                        title: Text(
+                          isArabic
+                              ? 'الرصيد والساعات المجانية'
+                              : 'Data Budget & Free Windows',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        subtitle: Text(
+                          isArabic
+                              ? 'ضبط سقف استهلاك الهاتف وجدولة الساعات الليلية'
+                              : 'Set a mobile data limit and exclude your free hours',
+                          style: const TextStyle(fontSize: 10.5),
+                        ),
+                        trailing: Icon(
+                          isArabic ? Icons.chevron_left : Icons.chevron_right,
+                          size: 18,
+                        ),
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => DataBudgetScreen(
+                                settingsRepository: widget.settingsRepository,
+                                manager: widget.manager,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                      ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(
+                          Icons.bolt,
+                          color: Colors.amber,
+                          size: 20,
+                        ),
+                        title: Text(
+                          isArabic
+                              ? 'إبقاء التحميلات نشطة'
+                              : 'Keep downloads alive',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        subtitle: Text(
+                          isArabic
+                              ? 'حماية التحميلات من إيقاف النظام في الخلفية'
+                              : 'Allow background transfers when the screen is off',
+                          style: const TextStyle(fontSize: 10.5),
+                        ),
+                        trailing: Icon(
+                          isArabic ? Icons.chevron_left : Icons.chevron_right,
+                          size: 18,
+                        ),
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const KeepAliveScreen(),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
 
                     const Divider(height: 20),
 
                     // --- APPEARANCE ---
-                    _buildSectionHeader('APPEARANCE', colorScheme),
+                    _buildSectionHeader(
+                      context.strings.appearance,
+                      colorScheme,
+                    ),
                     const SizedBox(height: 8),
                     SegmentedButton<ThemeMode>(
                       segments: [
@@ -177,7 +295,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                           value: ThemeMode.system,
                           icon: const Icon(Icons.brightness_auto, size: 14),
                           label: Text(
-                            isArabic ? 'تلقائي' : 'System',
+                            context.strings.systemTheme,
                             style: const TextStyle(fontSize: 11.5),
                           ),
                         ),
@@ -185,7 +303,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                           value: ThemeMode.light,
                           icon: const Icon(Icons.light_mode, size: 14),
                           label: Text(
-                            isArabic ? 'فاتح' : 'Light',
+                            context.strings.lightTheme,
                             style: const TextStyle(fontSize: 11.5),
                           ),
                         ),
@@ -193,7 +311,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                           value: ThemeMode.dark,
                           icon: const Icon(Icons.dark_mode, size: 14),
                           label: Text(
-                            isArabic ? 'داكن' : 'Dark',
+                            context.strings.darkTheme,
                             style: const TextStyle(fontSize: 11.5),
                           ),
                         ),
@@ -227,6 +345,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                       onChanged: (val) {
                         if (val != null) {
                           _updateSettings(_settings.copyWith(language: val));
+                          widget.onLanguageChanged?.call(val);
                           AnalyticsService.trackSettingChanged(
                             settingName: 'language',
                             settingValue: val,
@@ -238,7 +357,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                     const Divider(height: 20),
 
                     // --- PRIVACY & TELEMETRY ---
-                    _buildSectionHeader('PRIVACY', colorScheme),
+                    _buildSectionHeader(context.strings.privacy, colorScheme),
                     const SizedBox(height: 6),
                     SwitchListTile(
                       dense: true,

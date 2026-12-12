@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../l10n/strings.dart';
 
 class EmptyStateView extends StatelessWidget {
-  final IconData icon;
+  final IconData? icon;
+  final Widget? illustration;
   final String title;
   final String message;
   final String? buttonText;
@@ -11,7 +13,8 @@ class EmptyStateView extends StatelessWidget {
 
   const EmptyStateView({
     super.key,
-    required this.icon,
+    this.icon,
+    this.illustration,
     required this.title,
     required this.message,
     this.buttonText,
@@ -21,30 +24,38 @@ class EmptyStateView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final strings = context.strings;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                color: colorScheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: colorScheme.outlineVariant),
+            if (illustration != null)
+              illustration!
+            else if (icon != null)
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: colorScheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: colorScheme.outlineVariant),
+                ),
+                child: Icon(
+                  icon,
+                  size: 24,
+                  color: colorScheme.onSurfaceVariant,
+                ),
               ),
-              child: Icon(icon, size: 24, color: colorScheme.onSurfaceVariant),
-            ),
             const SizedBox(height: 12),
             Text(
               title,
               textAlign: TextAlign.center,
-              style: theme.textTheme.titleSmall?.copyWith(
+              style: theme.textTheme.titleLarge?.copyWith(
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -52,7 +63,7 @@ class EmptyStateView extends StatelessWidget {
             Text(
               message,
               textAlign: TextAlign.center,
-              style: theme.textTheme.bodySmall?.copyWith(
+              style: theme.textTheme.bodyMedium?.copyWith(
                 color: colorScheme.onSurfaceVariant,
               ),
             ),
@@ -83,18 +94,16 @@ class EmptyStateView extends StatelessWidget {
                   } else {
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            'Clipboard does not contain a valid URL',
-                          ),
-                          duration: Duration(seconds: 2),
+                        SnackBar(
+                          content: Text(strings.invalidClipboard),
+                          duration: const Duration(seconds: 2),
                         ),
                       );
                     }
                   }
                 },
                 icon: const Icon(Icons.content_paste_outlined, size: 14),
-                label: const Text('Paste from clipboard'),
+                label: Text(strings.pasteFromClipboard),
                 style: OutlinedButton.styleFrom(
                   visualDensity: VisualDensity.compact,
                   minimumSize: const Size(120, 32),

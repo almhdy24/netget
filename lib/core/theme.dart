@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'design_tokens.dart';
 
 class NetGetStatusColors extends ThemeExtension<NetGetStatusColors> {
   final Color downloading;
@@ -18,19 +19,19 @@ class NetGetStatusColors extends ThemeExtension<NetGetStatusColors> {
   });
 
   static const light = NetGetStatusColors(
-    downloading: Color(0xFF1D5CC9),
-    paused: Color(0xFFD97706),
-    queued: Color(0xFF64748B),
-    completed: Color(0xFF15803D),
-    failed: Color(0xFFDC2626),
-    warning: Color(0xFFD97706),
+    downloading: Color(0xFF17634D),
+    paused: Color(0xFF8B4C16),
+    queued: Color(0xFF4D625A),
+    completed: Color(0xFF28652F),
+    failed: Color(0xFFA92936),
+    warning: Color(0xFF8B4C16),
   );
 
   static const dark = NetGetStatusColors(
-    downloading: Color(0xFF60A5FA),
+    downloading: Color(0xFF83E5BA),
     paused: Color(0xFFFBBF24),
-    queued: Color(0xFF94A3B8),
-    completed: Color(0xFF4ADE80),
+    queued: Color(0xFFACC4BA),
+    completed: Color(0xFFA6D892),
     failed: Color(0xFFF87171),
     warning: Color(0xFFFBBF24),
   );
@@ -77,184 +78,146 @@ extension NetGetThemeDataX on ThemeData {
 }
 
 class NetGetTheme {
-  static const Color brandNavy = Color(0xFF0F172A);
-  static const Color brandDeepNavy = Color(0xFF090D16);
-  static const Color brandCyan = Color(0xFF38BDF8);
-  static const Color brandBlue = Color(0xFF1D5CC9);
-  static const Color brandGreen = Color(0xFF15803D);
-  static const Color brandWhite = Color(0xFFFFFFFF);
+  static const brandNavy = Color(0xFF102522);
+  static const brandDeepNavy = Color(0xFF0D1B18);
+  static const brandCyan = Color(0xFF83E5BA);
+  static const brandBlue = Color(0xFF17634D);
+  static const brandGreen = Color(0xFF28652F);
+  static const brandWhite = Color(0xFFF4FBF7);
 
-  static const Color primaryBlue = brandBlue;
-  static const Color accentCyan = brandCyan;
-  static const Color successGreen = brandGreen;
-  static const Color warningAmber = Color(0xFFD97706);
-  static const Color errorRed = Color(0xFFDC2626);
+  static const primaryBlue = brandBlue;
+  static const accentCyan = brandCyan;
+  static const successGreen = brandGreen;
+  static const warningAmber = Color(0xFF8B4C16);
+  static const errorRed = Color(0xFFA92936);
 
-  static ThemeData lightTheme() {
-    const colorScheme = ColorScheme(
-      brightness: Brightness.light,
-      primary: Color(0xFF1D5CC9),
+  static ThemeData lightTheme() => _build(
+    const ColorScheme.light(
+      primary: brandBlue,
       onPrimary: Colors.white,
-      secondary: Color(0xFF475569),
-      onSecondary: Colors.white,
-      tertiary: Color(0xFF15803D),
-      onTertiary: Colors.white,
-      error: Color(0xFFDC2626),
-      onError: Colors.white,
-      surface: Colors.white,
-      onSurface: Color(0xFF0F172A),
-      surfaceContainerHighest: Color(0xFFF1F5F9),
-      outline: Color(0xFFCBD5E1),
-      outlineVariant: Color(0xFFE2E8F0),
-    );
+      primaryContainer: Color(0xFFD7F1E4),
+      onPrimaryContainer: Color(0xFF123E32),
+      secondary: Color(0xFF475F56),
+      secondaryContainer: Color(0xFFE3EFE8),
+      onSecondaryContainer: Color(0xFF263E35),
+      tertiary: brandGreen,
+      error: errorRed,
+      surface: Color(0xFFF8FBF8),
+      onSurface: brandNavy,
+      onSurfaceVariant: Color(0xFF425950),
+      surfaceContainerLow: Color(0xFFEFF5F0),
+      surfaceContainerHigh: Color(0xFFE5EFE8),
+      surfaceContainerHighest: Color(0xFFDFEAE2),
+      outline: Color(0xFF768E81),
+      outlineVariant: Color(0xFFCBDAD1),
+    ),
+    NetGetStatusColors.light,
+  );
 
-    return ThemeData(
-      useMaterial3: true,
-      colorScheme: colorScheme,
-      scaffoldBackgroundColor: const Color(0xFFF8FAFC),
-      extensions: const [NetGetStatusColors.light],
-      appBarTheme: const AppBarTheme(
+  static ThemeData darkTheme() => _build(
+    const ColorScheme.dark(
+      primary: brandCyan,
+      onPrimary: brandNavy,
+      primaryContainer: Color(0xFF214E3E),
+      onPrimaryContainer: Color(0xFFB4F3D5),
+      secondary: Color(0xFFACC4BA),
+      secondaryContainer: Color(0xFF284137),
+      onSecondaryContainer: Color(0xFFD5E8DD),
+      tertiary: Color(0xFFA6D892),
+      error: Color(0xFFFFA8AC),
+      surface: Color(0xFF142522),
+      onSurface: brandWhite,
+      onSurfaceVariant: Color(0xFFB4C9BF),
+      surfaceContainerLow: brandDeepNavy,
+      surfaceContainerHigh: Color(0xFF1C332C),
+      surfaceContainerHighest: Color(0xFF263D35),
+      outline: Color(0xFF829D90),
+      outlineVariant: Color(0xFF385148),
+    ),
+    NetGetStatusColors.dark,
+  );
+
+  static ThemeData _build(ColorScheme scheme, NetGetStatusColors statuses) {
+    const radius = BorderRadius.all(Radius.circular(ThreadTokens.radiusXs));
+    const shape = RoundedRectangleBorder(borderRadius: radius);
+    final base = ThemeData(colorScheme: scheme, useMaterial3: true);
+    final buttons = const ButtonStyle(shape: WidgetStatePropertyAll(shape));
+    final border = OutlineInputBorder(
+      borderRadius: radius,
+      borderSide: BorderSide(color: scheme.outline),
+    );
+    return base.copyWith(
+      splashFactory: InkRipple.splashFactory,
+      scaffoldBackgroundColor: scheme.surfaceContainerLow,
+      extensions: [statuses],
+      textTheme: base.textTheme.copyWith(
+        titleLarge: base.textTheme.titleLarge?.copyWith(
+          fontWeight: FontWeight.w700,
+        ),
+        titleMedium: base.textTheme.titleMedium?.copyWith(
+          fontWeight: FontWeight.w700,
+        ),
+        labelLarge: base.textTheme.labelLarge?.copyWith(
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      appBarTheme: AppBarTheme(
         centerTitle: false,
+        toolbarHeight: 56,
         elevation: 0,
-        backgroundColor: Colors.white,
-        foregroundColor: Color(0xFF0F172A),
-        scrolledUnderElevation: 1,
+        scrolledUnderElevation: 0,
+        backgroundColor: scheme.surface,
+        foregroundColor: scheme.onSurface,
+        surfaceTintColor: Colors.transparent,
       ),
       cardTheme: CardThemeData(
         elevation: 0,
-        color: Colors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(6),
-          side: const BorderSide(color: Color(0xFFE2E8F0), width: 1),
-        ),
-        margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+        color: scheme.surface,
+        shape: shape.copyWith(side: BorderSide(color: scheme.outlineVariant)),
       ),
-      floatingActionButtonTheme: const FloatingActionButtonThemeData(
-        backgroundColor: Color(0xFF1D5CC9),
-        foregroundColor: Colors.white,
-        elevation: 2,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(8)),
-        ),
+      dialogTheme: DialogThemeData(
+        shape: shape,
+        backgroundColor: scheme.surface,
+        surfaceTintColor: Colors.transparent,
       ),
-      progressIndicatorTheme: const ProgressIndicatorThemeData(
-        color: Color(0xFF1D5CC9),
-        linearTrackColor: Color(0xFFE2E8F0),
+      bottomSheetTheme: BottomSheetThemeData(
+        shape: shape,
+        backgroundColor: scheme.surface,
+        surfaceTintColor: Colors.transparent,
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        shape: shape,
+        color: scheme.surfaceContainerHigh,
+      ),
+      filledButtonTheme: FilledButtonThemeData(style: buttons),
+      outlinedButtonTheme: OutlinedButtonThemeData(style: buttons),
+      textButtonTheme: TextButtonThemeData(style: buttons),
+      floatingActionButtonTheme: FloatingActionButtonThemeData(
+        backgroundColor: scheme.primary,
+        foregroundColor: scheme.onPrimary,
+        elevation: 1,
+        shape: shape,
+      ),
+      progressIndicatorTheme: ProgressIndicatorThemeData(
+        color: scheme.primary,
+        linearTrackColor: scheme.surfaceContainerHighest,
         linearMinHeight: 4,
+        borderRadius: BorderRadius.zero,
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: Colors.white,
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 12,
-          vertical: 10,
-        ),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(6),
-          borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(6),
-          borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-        ),
-        focusedBorder: const OutlineInputBorder(
-          borderRadius: BorderRadius.all(Radius.circular(6)),
-          borderSide: BorderSide(color: Color(0xFF1D5CC9), width: 1.5),
+        fillColor: scheme.surface,
+        border: border,
+        enabledBorder: border,
+        focusedBorder: border.copyWith(
+          borderSide: BorderSide(color: scheme.primary, width: 2),
         ),
       ),
       chipTheme: ChipThemeData(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-        side: const BorderSide(color: Color(0xFFE2E8F0)),
+        shape: shape,
+        side: BorderSide(color: scheme.outlineVariant),
       ),
-      dividerTheme: const DividerThemeData(
-        color: Color(0xFFE2E8F0),
-        thickness: 1,
-        space: 1,
-      ),
-    );
-  }
-
-  static ThemeData darkTheme() {
-    const colorScheme = ColorScheme(
-      brightness: Brightness.dark,
-      primary: Color(0xFF60A5FA),
-      onPrimary: Color(0xFF0F172A),
-      secondary: Color(0xFF94A3B8),
-      onSecondary: Color(0xFF0F172A),
-      tertiary: Color(0xFF4ADE80),
-      onTertiary: Color(0xFF0F172A),
-      error: Color(0xFFF87171),
-      onError: Color(0xFF0F172A),
-      surface: Color(0xFF131B2E),
-      onSurface: Color(0xFFF1F5F9),
-      surfaceContainerHighest: Color(0xFF1E293B),
-      outline: Color(0xFF334155),
-      outlineVariant: Color(0xFF1E293B),
-    );
-
-    return ThemeData(
-      useMaterial3: true,
-      colorScheme: colorScheme,
-      scaffoldBackgroundColor: const Color(0xFF0B1120),
-      extensions: const [NetGetStatusColors.dark],
-      appBarTheme: const AppBarTheme(
-        centerTitle: false,
-        elevation: 0,
-        backgroundColor: Color(0xFF131B2E),
-        foregroundColor: Color(0xFFF1F5F9),
-        scrolledUnderElevation: 1,
-      ),
-      cardTheme: CardThemeData(
-        elevation: 0,
-        color: const Color(0xFF131B2E),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(6),
-          side: const BorderSide(color: Color(0xFF1E293B), width: 1),
-        ),
-        margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
-      ),
-      floatingActionButtonTheme: const FloatingActionButtonThemeData(
-        backgroundColor: Color(0xFF60A5FA),
-        foregroundColor: Color(0xFF0F172A),
-        elevation: 2,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(8)),
-        ),
-      ),
-      progressIndicatorTheme: const ProgressIndicatorThemeData(
-        color: Color(0xFF60A5FA),
-        linearTrackColor: Color(0xFF1E293B),
-        linearMinHeight: 4,
-      ),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: const Color(0xFF131B2E),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 12,
-          vertical: 10,
-        ),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(6),
-          borderSide: const BorderSide(color: Color(0xFF334155)),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(6),
-          borderSide: const BorderSide(color: Color(0xFF1E293B)),
-        ),
-        focusedBorder: const OutlineInputBorder(
-          borderRadius: BorderRadius.all(Radius.circular(6)),
-          borderSide: BorderSide(color: Color(0xFF60A5FA), width: 1.5),
-        ),
-      ),
-      chipTheme: ChipThemeData(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-        side: const BorderSide(color: Color(0xFF1E293B)),
-      ),
-      dividerTheme: const DividerThemeData(
-        color: Color(0xFF1E293B),
-        thickness: 1,
-        space: 1,
-      ),
+      dividerTheme: DividerThemeData(color: scheme.outlineVariant, space: 1),
     );
   }
 }

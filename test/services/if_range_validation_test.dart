@@ -159,4 +159,37 @@ void main() {
       await mockServer.close(force: true);
     },
   );
+
+  test('A valid probe cannot make a mismatched segment writable', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) async {
+      final probe =
+          request.headers.value(HttpHeaders.rangeHeader) == 'bytes=0-0';
+      final response = request.response
+        ..statusCode = HttpStatus.partialContent
+        ..contentLength = 1;
+      response.headers
+        ..set(HttpHeaders.etagHeader, '"fixture"')
+        ..set(
+          HttpHeaders.contentRangeHeader,
+          probe ? 'bytes 0-0/524288' : 'bytes 0-0/524289',
+        );
+      response.add([255]);
+      await response.close();
+    });
+    final output = File('${tempDir.path}/invalid.bin');
+    final downloader = MultiConnectionDownloader(
+      id: 'invalid-total',
+      uri: Uri.parse('http://127.0.0.1:${server.port}/file.bin'),
+      savePath: output.path,
+      connectionCount: 2,
+      clientFactory: HttpClient.new,
+    );
+    await expectLater(downloader.start(), throwsA(isA<HttpException>()));
+    expect(
+      downloader.segments.every((segment) => segment.downloadedBytes == 0),
+      isTrue,
+    );
+  });
 }

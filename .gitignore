@@ -47,3 +47,10 @@ app.*.map.json
 
 *.jks
 key.properties
+
+# Environment configurations and secrets
+env/*.json
+!env/*.example.json
+
+
+/release-artifacts/

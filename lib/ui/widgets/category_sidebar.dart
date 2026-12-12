@@ -1,3 +1,5 @@
+import '../../l10n/strings.dart';
+import '../../l10n/generated/app_localizations.dart';
 import 'package:flutter/material.dart';
 import '../../core/constants.dart';
 import '../../core/utils.dart';
@@ -88,7 +90,7 @@ class CategorySidebar extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    cat.label,
+                    localizedCategory(context.strings, cat),
                     style: TextStyle(
                       fontSize: 12.5,
                       fontWeight: isSelected
@@ -170,7 +172,7 @@ class CategorySidebar extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    cat.label,
+                    localizedCategory(context.strings, cat),
                     style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: isSelected
@@ -206,3 +208,15 @@ class CategorySidebar extends StatelessWidget {
     );
   }
 }
+
+String localizedCategory(AppLocalizations strings, DownloadCategory category) =>
+    switch (category.name) {
+      'all' => strings.categoryAll,
+      'video' => strings.categoryVideo,
+      'audio' => strings.categoryAudio,
+      'images' => strings.categoryImages,
+      'documents' => strings.categoryDocuments,
+      'archives' => strings.categoryArchives,
+      'apps' => strings.categoryApps,
+      _ => strings.categoryOther,
+    };
