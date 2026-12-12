@@ -177,6 +177,8 @@ jobs:
           if [ "${IS_DEBUG_SIGNED:-false}" != true ]; then
             EXPECTED_CERT=$(keytool -exportcert -keystore android/app/upload-keystore.jks \
               -alias "$KEY_ALIAS" -storepass:env KEYSTORE_PASSWORD | sha256sum | cut -d' ' -f1)
+            # The same upload certificate signs the published rc5 APKs.
+            test "$EXPECTED_CERT" = "f0499e93148e33009032baafe6761e87d6bc68db6699ec5251b07c7a0f66aacf"
           fi
           for apk in dist/*.apk; do
             CERT=$("$BUILD_TOOLS/apksigner" verify --print-certs "$apk")
@@ -184,8 +186,14 @@ jobs:
               grep -Fq "certificate SHA-256 digest: $EXPECTED_CERT" <<<"$CERT"
             fi
             "$BUILD_TOOLS/zipalign" -c -P 16 4 "$apk"
+            VERSION_CODE=${VERSION#*+}
+            case "$apk" in
+              *-armeabi-v7a.apk) VERSION_CODE=$((VERSION_CODE + 1000)) ;;
+              *-arm64-v8a.apk) VERSION_CODE=$((VERSION_CODE + 2000)) ;;
+              *-x86_64.apk) VERSION_CODE=$((VERSION_CODE + 4000)) ;;
+            esac
             BADGING=$("$BUILD_TOOLS/aapt2" dump badging "$apk")
-            grep -Fq "package: name='com.elmahdi.netget' versionCode='${VERSION#*+}' versionName='${VERSION%+*}'" <<<"$BADGING"
+            grep -Fq "package: name='com.elmahdi.netget' versionCode='$VERSION_CODE' versionName='${VERSION%+*}'" <<<"$BADGING"
             grep -Fxq "targetSdkVersion:'36'" <<<"$BADGING"
           done
           for aab in dist/*.aab; do

@@ -9,16 +9,20 @@ import '../core/download_failure.dart';
 import '../core/segment_planner.dart';
 import '../core/utils.dart';
 import '../data/download_repository.dart';
+import '../data/settings_repository.dart';
 import '../data/task_store.dart';
 import '../models/app_settings.dart';
 import '../models/data_budget.dart';
 import '../models/download_status.dart';
 import '../models/download_task.dart';
+import '../models/queue_schedule.dart';
 import 'analytics_service.dart';
 import 'data_budget_service.dart';
 import 'integrity_service.dart';
 import 'multi_connection_downloader.dart';
 import 'storage_service.dart';
+
+export '../models/queue_schedule.dart';
 
 class _ActiveDownloadContext {
   HttpClientRequest? request;
@@ -50,30 +54,6 @@ class UrlAnalysisResult {
     this.lastModified,
     this.mimeType,
   });
-}
-
-/// Configuration schedule for automated queue start/stop execution.
-class QueueSchedule {
-  final String queueName;
-  final int startHour;
-  final int startMinute;
-  final int stopHour;
-  final int stopMinute;
-  final bool isEnabled;
-
-  const QueueSchedule({
-    required this.queueName,
-    required this.startHour,
-    required this.startMinute,
-    required this.stopHour,
-    required this.stopMinute,
-    this.isEnabled = true,
-  });
-
-  String get formattedStartTime =>
-      '${startHour.toString().padLeft(2, '0')}:${startMinute.toString().padLeft(2, '0')}';
-  String get formattedStopTime =>
-      '${stopHour.toString().padLeft(2, '0')}:${stopMinute.toString().padLeft(2, '0')}';
 }
 
 /// Stream event for live details screen (2-4 Hz).
@@ -119,6 +99,7 @@ class DownloadManager extends ChangeNotifier {
   final Map<String, DateTime> _taskStartTimes = {};
   final Map<String, int> _taskBaseElapsedSeconds = {};
   final Map<String, QueueSchedule> _queueSchedules = {};
+  final SettingsRepository? _settingsRepository;
   Timer? _schedulerTimer;
   Timer? _budgetTimer;
   String _cachedNetworkType = 'wifi';
@@ -381,6 +362,7 @@ class DownloadManager extends ChangeNotifier {
   DownloadManager({
     required DownloadRepository repository,
     HttpClient Function()? clientFactory,
+    SettingsRepository? settingsRepository,
     Future<Directory> Function()? downloadsDirResolver,
     StorageService? storageService,
     DataBudgetService? budgetService,
@@ -388,6 +370,7 @@ class DownloadManager extends ChangeNotifier {
     AppSettings settings = const AppSettings(),
     this.autoResumeInterrupted = true,
   }) : _repository = repository,
+       _settingsRepository = settingsRepository,
        _clientFactory = clientFactory,
        _downloadsDirResolver = downloadsDirResolver,
        _storageService = storageService ?? StorageService.instance,
@@ -396,6 +379,14 @@ class DownloadManager extends ChangeNotifier {
            integrityService ?? IntegrityService(clientFactory: clientFactory),
        _settings = settings {
     _speedMode = settings.speedMode;
+    for (final schedule in settings.queueSchedules) {
+      _queueSchedules[schedule.queueName] = schedule;
+      if (!_namedQueues.contains(schedule.queueName)) {
+        _namedQueues.add(schedule.queueName);
+      }
+      _activeQueues[schedule.queueName] =
+          !schedule.isEnabled || schedule.contains(clock());
+    }
     _store = TaskStore(
       onTasksChanged: () {
         if (!_isDisposed) notifyListeners();
@@ -548,7 +539,9 @@ class DownloadManager extends ChangeNotifier {
     final interrupted = tasks.where(
       (task) =>
           task.status == DownloadStatus.downloading ||
-          (task.status.isPaused && task.pauseReason == 'interrupted'),
+          (task.status.isPaused &&
+              (task.pauseReason == 'interrupted' ||
+                  task.pauseReason == 'queueSchedule')),
     );
     for (final task in interrupted) {
       _store.update(
@@ -1371,16 +1364,23 @@ class DownloadManager extends ChangeNotifier {
         .where((t) => t.queueName == queueName && t.status.isActive)
         .toList();
     for (final t in activeInThisQueue) {
-      pauseDownload(t.id);
+      pauseDownload(t.id, reason: 'queueSchedule');
     }
     notifyListeners();
   }
 
   /// Sets automated start/stop schedule for a named queue.
-  void setQueueSchedule(QueueSchedule schedule) {
+  Future<void> setQueueSchedule(QueueSchedule schedule) async {
     _queueSchedules[schedule.queueName] = schedule;
+    _applyQueueSchedule(schedule, clock());
     _startSchedulerTimer();
     notifyListeners();
+    final repository = _settingsRepository;
+    if (repository == null) return;
+    final latest = await repository.load();
+    await repository.save(
+      latest.copyWith(queueSchedules: _queueSchedules.values.toList()),
+    );
   }
 
   /// Retrieves automated schedule for a named queue.
@@ -1399,18 +1399,23 @@ class DownloadManager extends ChangeNotifier {
     if (!hasActive) return;
 
     _schedulerTimer = Timer.periodic(const Duration(seconds: 30), (_) {
-      final now = DateTime.now();
+      final now = clock();
       for (final schedule in _queueSchedules.values) {
-        if (!schedule.isEnabled) continue;
-        if (now.hour == schedule.startHour &&
-            now.minute == schedule.startMinute) {
-          startQueue(schedule.queueName);
-        } else if (now.hour == schedule.stopHour &&
-            now.minute == schedule.stopMinute) {
-          stopQueue(schedule.queueName);
-        }
+        _applyQueueSchedule(schedule, now);
       }
     });
+  }
+
+  void _applyQueueSchedule(QueueSchedule schedule, DateTime now) {
+    final shouldRun = !schedule.isEnabled || schedule.contains(now);
+    final running = _activeQueues[schedule.queueName] ?? true;
+    if (running == shouldRun) return;
+    if (shouldRun) {
+      startQueue(schedule.queueName);
+      _processQueue();
+    } else {
+      stopQueue(schedule.queueName);
+    }
   }
 
   @override

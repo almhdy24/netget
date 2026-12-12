@@ -74,6 +74,7 @@ void main() async {
   final repository = SqliteDownloadRepository();
   final manager = DownloadManager(
     repository: repository,
+    settingsRepository: settingsRepository,
     settings: initialSettings,
   );
   await manager.init();

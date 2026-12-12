@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../core/constants.dart';
 import 'data_budget.dart';
+import 'queue_schedule.dart';
 
 class AppSettings {
   final ThemeMode themeMode;
@@ -20,6 +21,7 @@ class AppSettings {
   final int warningThresholdPercent;
   final bool budgetHardStop;
   final List<FreeWindow> freeWindows;
+  final List<QueueSchedule> queueSchedules;
   final NetworkPolicy defaultNetworkPolicy;
   final bool useEasternArabicDigits;
 
@@ -41,6 +43,7 @@ class AppSettings {
     this.warningThresholdPercent = 80,
     this.budgetHardStop = true,
     this.freeWindows = const [],
+    this.queueSchedules = const [],
     this.defaultNetworkPolicy = NetworkPolicy.anyNetwork,
     this.useEasternArabicDigits = false,
   });
@@ -63,6 +66,7 @@ class AppSettings {
     int? warningThresholdPercent,
     bool? budgetHardStop,
     List<FreeWindow>? freeWindows,
+    List<QueueSchedule>? queueSchedules,
     NetworkPolicy? defaultNetworkPolicy,
     bool? useEasternArabicDigits,
   }) {
@@ -87,6 +91,7 @@ class AppSettings {
           warningThresholdPercent ?? this.warningThresholdPercent,
       budgetHardStop: budgetHardStop ?? this.budgetHardStop,
       freeWindows: freeWindows ?? this.freeWindows,
+      queueSchedules: queueSchedules ?? this.queueSchedules,
       defaultNetworkPolicy: defaultNetworkPolicy ?? this.defaultNetworkPolicy,
       useEasternArabicDigits:
           useEasternArabicDigits ?? this.useEasternArabicDigits,
@@ -111,6 +116,9 @@ class AppSettings {
     'warningThresholdPercent': warningThresholdPercent,
     'budgetHardStop': budgetHardStop,
     'freeWindows': freeWindows.map((w) => w.toJson()).toList(),
+    'queueSchedules': queueSchedules
+        .map((schedule) => schedule.toJson())
+        .toList(),
     'defaultNetworkPolicy': defaultNetworkPolicy.name,
     'useEasternArabicDigits': useEasternArabicDigits,
   };
@@ -165,6 +173,14 @@ class AppSettings {
       warningThresholdPercent: json['warningThresholdPercent'] as int? ?? 80,
       budgetHardStop: json['budgetHardStop'] as bool? ?? true,
       freeWindows: freeWindowsList,
+      queueSchedules: switch (json['queueSchedules']) {
+        final List<dynamic> schedules =>
+          schedules
+              .map(QueueSchedule.fromJson)
+              .whereType<QueueSchedule>()
+              .toList(),
+        _ => const [],
+      },
       defaultNetworkPolicy: parsedPolicy,
       useEasternArabicDigits: json['useEasternArabicDigits'] as bool? ?? false,
     );

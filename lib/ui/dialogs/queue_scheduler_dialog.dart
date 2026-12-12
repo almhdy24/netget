@@ -135,8 +135,8 @@ Future<void> showQueueSchedulerDialog(
             child: Text(strings.cancel),
           ),
           FilledButton(
-            onPressed: () {
-              manager.setQueueSchedule(
+            onPressed: () async {
+              await manager.setQueueSchedule(
                 QueueSchedule(
                   queueName: selectedQueue,
                   startHour: startHour,
@@ -146,11 +146,15 @@ Future<void> showQueueSchedulerDialog(
                   isEnabled: isEnabled,
                 ),
               );
-              Navigator.of(dialogCtx).pop();
+              if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
               if (context.mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
-                    content: Text('Schedule updated for "$selectedQueue"'),
+                    content: Text(
+                      Directionality.of(context) == TextDirection.rtl
+                          ? 'تم حفظ جدول «$selectedQueue»'
+                          : 'Schedule saved for "$selectedQueue"',
+                    ),
                   ),
                 );
               }

@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:netget/data/settings_repository.dart';
+import 'package:netget/models/queue_schedule.dart';
 
 void main() {
   late Directory tempDir;
@@ -16,6 +17,30 @@ void main() {
     if (await tempDir.exists()) {
       await tempDir.delete(recursive: true);
     }
+  });
+
+  test('Restores an overnight queue schedule from disk', () async {
+    final repository = SettingsRepository(file: settingsFile);
+    final settings = await repository.load();
+    await repository.save(
+      settings.copyWith(
+        queueSchedules: const [
+          QueueSchedule(
+            queueName: 'Night',
+            startHour: 23,
+            startMinute: 30,
+            stopHour: 6,
+            stopMinute: 0,
+          ),
+        ],
+      ),
+    );
+
+    final restored = await SettingsRepository(file: settingsFile).load();
+    final schedule = restored.queueSchedules.single;
+    expect(schedule.queueName, 'Night');
+    expect(schedule.contains(DateTime(2026, 12, 12, 2)), isTrue);
+    expect(schedule.contains(DateTime(2026, 12, 12, 8)), isFalse);
   });
 
   test(
