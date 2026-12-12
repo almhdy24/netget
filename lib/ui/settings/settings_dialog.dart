@@ -1,28 +1,52 @@
-import '../../l10n/strings.dart';
-import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../core/constants.dart';
+import '../../core/design_tokens.dart';
 import '../../data/settings_repository.dart';
+import '../../l10n/strings.dart';
 import '../../models/app_settings.dart';
 import '../../services/analytics_service.dart';
 import '../../services/download_manager.dart';
+import '../../services/notification_permission_service.dart';
+import '../dialogs/about_dialog.dart';
+import '../dialogs/queue_scheduler_dialog.dart';
 import 'budget_screen.dart';
 import 'keep_alive_screen.dart';
 
-/// Desktop-style Preferences / Settings dialog.
-class SettingsDialog extends StatefulWidget {
-  final SettingsRepository settingsRepository;
-  final ValueNotifier<ThemeMode> themeModeNotifier;
-  final DownloadManager? manager;
-  final ValueChanged<String>? onLanguageChanged;
+enum _Section {
+  downloads(Icons.download_outlined, 'Downloads', 'التنزيلات'),
+  network(Icons.network_check, 'Network and connections', 'الشبكة والاتصالات'),
+  storage(Icons.folder_outlined, 'Storage', 'التخزين'),
+  schedule(Icons.schedule, 'Scheduling', 'الجدولة'),
+  budget(Icons.data_usage, 'Data budget', 'ميزانية البيانات'),
+  notifications(Icons.notifications_outlined, 'Notifications', 'الإشعارات'),
+  background(Icons.battery_std, 'Background downloads', 'التنزيل في الخلفية'),
+  appearance(Icons.brightness_6_outlined, 'Appearance', 'المظهر'),
+  language(Icons.language, 'Language', 'اللغة'),
+  privacy(Icons.privacy_tip_outlined, 'Privacy', 'الخصوصية'),
+  diagnostics(Icons.monitor_heart_outlined, 'Diagnostics', 'التشخيص'),
+  about(Icons.info_outline, 'About NetGet', 'عن NetGet');
 
-  const SettingsDialog({
+  const _Section(this.icon, this.english, this.arabic);
+  final IconData icon;
+  final String english;
+  final String arabic;
+}
+
+/// Settings routes share one repository and apply runtime changes immediately.
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({
     super.key,
     required this.settingsRepository,
     required this.themeModeNotifier,
     this.manager,
     this.onLanguageChanged,
   });
+
+  final SettingsRepository settingsRepository;
+  final ValueNotifier<ThemeMode> themeModeNotifier;
+  final DownloadManager? manager;
+  final ValueChanged<String>? onLanguageChanged;
 
   static Future<void> show(
     BuildContext context, {
@@ -32,436 +56,339 @@ class SettingsDialog extends StatefulWidget {
     ValueChanged<String>? onLanguageChanged,
   }) {
     AnalyticsService.screenView('settings');
-    return showDialog<void>(
-      context: context,
-      builder: (_) => SettingsDialog(
-        settingsRepository: settingsRepository ?? SettingsRepository(),
-        themeModeNotifier: themeModeNotifier,
-        manager: manager,
-        onLanguageChanged: onLanguageChanged,
+    return Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SettingsScreen(
+          settingsRepository: settingsRepository ?? SettingsRepository(),
+          themeModeNotifier: themeModeNotifier,
+          manager: manager,
+          onLanguageChanged: onLanguageChanged,
+        ),
       ),
     );
   }
 
   @override
-  State<SettingsDialog> createState() => _SettingsDialogState();
+  State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-class _SettingsDialogState extends State<SettingsDialog> {
-  AppSettings _settings = const AppSettings();
-  bool _isLoading = true;
+class _SettingsScreenState extends State<SettingsScreen> {
+  AppSettings? _settings;
+  _Section? _section;
+
+  bool get _arabic => Directionality.of(context) == TextDirection.rtl;
+  String _label(String english, String arabic) => _arabic ? arabic : english;
 
   @override
   void initState() {
     super.initState();
-    _loadSettings();
+    _load();
   }
 
-  Future<void> _loadSettings() async {
-    final settings = await widget.settingsRepository.loadSettings();
-    if (mounted) {
-      setState(() {
-        _settings = settings;
-        _isLoading = false;
-      });
+  Future<void> _load() async {
+    final settings = await widget.settingsRepository.load();
+    if (mounted) setState(() => _settings = settings);
+  }
+
+  Future<void> _update(AppSettings value) async {
+    setState(() => _settings = value);
+    await widget.settingsRepository.save(value);
+    widget.manager?.updateSettings(value);
+  }
+
+  Future<void> _open(_Section section) async {
+    final manager = widget.manager;
+    switch (section) {
+      case _Section.budget:
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => DataBudgetScreen(
+              manager: manager,
+              settingsRepository: widget.settingsRepository,
+            ),
+          ),
+        );
+        await _load();
+      case _Section.background:
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => const KeepAliveScreen()),
+        );
+      case _Section.about:
+        await showNetGetAboutDialog(context);
+      default:
+        setState(() => _section = section);
     }
-  }
-
-  Future<void> _updateSettings(AppSettings updated) async {
-    setState(() => _settings = updated);
-    await widget.settingsRepository.saveSettings(updated);
-    widget.manager?.updateSettings(updated);
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final isArabic = Directionality.of(context) == TextDirection.rtl;
-
-    return AlertDialog(
-      title: Row(
-        children: [
-          Icon(Icons.tune, color: colorScheme.primary, size: 20),
-          const SizedBox(width: 8),
-          Text(isArabic ? 'الإعدادات' : 'Preferences'),
-        ],
-      ),
-      contentPadding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-      content: SizedBox(
-        width: 480,
-        child: _isLoading
-            ? const SizedBox(
-                height: 140,
-                child: Center(child: CircularProgressIndicator()),
-              )
-            : SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // --- DOWNLOAD ENGINE ---
-                    _buildSectionHeader('DOWNLOADS', colorScheme),
-                    const SizedBox(height: 8),
-                    _buildDropdownRow<int>(
-                      label: isArabic
-                          ? 'التحميلات المتزامنة القصوى'
-                          : 'Max concurrent downloads',
-                      value: _settings.maxConcurrent,
-                      items: const [1, 2, 3, 4, 5],
-                      itemLabel: (v) => '$v',
-                      onChanged: (val) {
-                        if (val != null) {
-                          _updateSettings(
-                            _settings.copyWith(maxConcurrent: val),
-                          );
-                          AnalyticsService.trackSettingChanged(
-                            settingName: 'max_concurrent',
-                            settingValue: '$val',
-                          );
-                        }
-                      },
-                    ),
-                    const SizedBox(height: 8),
-                    _buildDropdownRow<int>(
-                      label: isArabic
-                          ? 'أجزاء الاتصال لكل تحميل'
-                          : 'Connections per download',
-                      value: _settings.connectionsPerDownload,
-                      items: const [1, 2, 4, 8],
-                      itemLabel: (v) => '$v parts',
-                      onChanged: (val) {
-                        if (val != null) {
-                          _updateSettings(
-                            _settings.copyWith(connectionsPerDownload: val),
-                          );
-                          AnalyticsService.trackSettingChanged(
-                            settingName: 'connections_per_download',
-                            settingValue: '$val',
-                          );
-                        }
-                      },
-                    ),
-                    const SizedBox(height: 8),
-                    SwitchListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        isArabic
-                            ? 'التحميل عبر واي-فاي فقط'
-                            : 'Download over Wi-Fi only',
-                        style: const TextStyle(fontSize: 12.5),
-                      ),
-                      value: _settings.wifiOnly,
-                      onChanged: (val) {
-                        _updateSettings(_settings.copyWith(wifiOnly: val));
-                        AnalyticsService.trackSettingChanged(
-                          settingName: 'wifi_only',
-                          settingValue: '$val',
-                        );
-                      },
-                    ),
-                    SwitchListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        isArabic
-                            ? 'أصوات إشعار الاكتمال'
-                            : 'Completion sound effects',
-                        style: const TextStyle(fontSize: 12.5),
-                      ),
-                      value: _settings.soundsEnabled,
-                      onChanged: (val) {
-                        _updateSettings(_settings.copyWith(soundsEnabled: val));
-                        AnalyticsService.trackSettingChanged(
-                          settingName: 'sounds_enabled',
-                          settingValue: '$val',
-                        );
-                      },
-                    ),
-                    SwitchListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        isArabic
-                            ? 'استئناف التحميلات المنقطعة تلقائياً'
-                            : 'Auto-resume interrupted downloads',
-                        style: const TextStyle(fontSize: 12.5),
-                      ),
-                      subtitle: Text(
-                        isArabic
-                            ? 'إعادة جدولة التحميلات غير المكتملة تلقائياً عند إعادة فتح التطبيق'
-                            : 'Automatically resume incomplete tasks when reopening the app',
-                        style: const TextStyle(fontSize: 10.5),
-                      ),
-                      value: _settings.autoResumeInterrupted,
-                      onChanged: (val) {
-                        _updateSettings(
-                          _settings.copyWith(autoResumeInterrupted: val),
-                        );
-                        AnalyticsService.trackSettingChanged(
-                          settingName: 'auto_resume_interrupted',
-                          settingValue: '$val',
-                        );
-                      },
-                    ),
-                    if (Platform.isAndroid) ...[
-                      ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(
-                          Icons.donut_large,
-                          color: colorScheme.primary,
-                          size: 20,
-                        ),
-                        title: Text(
-                          isArabic
-                              ? 'الرصيد والساعات المجانية'
-                              : 'Data Budget & Free Windows',
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        subtitle: Text(
-                          isArabic
-                              ? 'ضبط سقف استهلاك الهاتف وجدولة الساعات الليلية'
-                              : 'Set a mobile data limit and exclude your free hours',
-                          style: const TextStyle(fontSize: 10.5),
-                        ),
-                        trailing: Icon(
-                          isArabic ? Icons.chevron_left : Icons.chevron_right,
-                          size: 18,
-                        ),
-                        onTap: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => DataBudgetScreen(
-                                settingsRepository: widget.settingsRepository,
-                                manager: widget.manager,
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                      ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(
-                          Icons.bolt,
-                          color: Colors.amber,
-                          size: 20,
-                        ),
-                        title: Text(
-                          isArabic
-                              ? 'إبقاء التحميلات نشطة'
-                              : 'Keep downloads alive',
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        subtitle: Text(
-                          isArabic
-                              ? 'حماية التحميلات من إيقاف النظام في الخلفية'
-                              : 'Allow background transfers when the screen is off',
-                          style: const TextStyle(fontSize: 10.5),
-                        ),
-                        trailing: Icon(
-                          isArabic ? Icons.chevron_left : Icons.chevron_right,
-                          size: 18,
-                        ),
-                        onTap: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => const KeepAliveScreen(),
-                            ),
-                          );
-                        },
-                      ),
-                    ],
-
-                    const Divider(height: 20),
-
-                    // --- APPEARANCE ---
-                    _buildSectionHeader(
-                      context.strings.appearance,
-                      colorScheme,
-                    ),
-                    const SizedBox(height: 8),
-                    SegmentedButton<ThemeMode>(
-                      segments: [
-                        ButtonSegment(
-                          value: ThemeMode.system,
-                          icon: const Icon(Icons.brightness_auto, size: 14),
-                          label: Text(
-                            context.strings.systemTheme,
-                            style: const TextStyle(fontSize: 11.5),
-                          ),
-                        ),
-                        ButtonSegment(
-                          value: ThemeMode.light,
-                          icon: const Icon(Icons.light_mode, size: 14),
-                          label: Text(
-                            context.strings.lightTheme,
-                            style: const TextStyle(fontSize: 11.5),
-                          ),
-                        ),
-                        ButtonSegment(
-                          value: ThemeMode.dark,
-                          icon: const Icon(Icons.dark_mode, size: 14),
-                          label: Text(
-                            context.strings.darkTheme,
-                            style: const TextStyle(fontSize: 11.5),
-                          ),
-                        ),
-                      ],
-                      selected: {_settings.themeMode},
-                      onSelectionChanged: (selected) {
-                        final mode = selected.first;
-                        widget.themeModeNotifier.value = mode;
-                        _updateSettings(_settings.copyWith(themeMode: mode));
-                        AnalyticsService.trackSettingChanged(
-                          settingName: 'theme_mode',
-                          settingValue: mode.name,
-                        );
-                      },
-                    ),
-                    const SizedBox(height: 10),
-                    _buildDropdownRow<String>(
-                      label: isArabic ? 'اللغة' : 'Language',
-                      value: _settings.language,
-                      items: const ['system', 'en', 'ar'],
-                      itemLabel: (v) {
-                        switch (v) {
-                          case 'ar':
-                            return 'العربية';
-                          case 'en':
-                            return 'English';
-                          default:
-                            return isArabic ? 'تلقائي' : 'System default';
-                        }
-                      },
-                      onChanged: (val) {
-                        if (val != null) {
-                          _updateSettings(_settings.copyWith(language: val));
-                          widget.onLanguageChanged?.call(val);
-                          AnalyticsService.trackSettingChanged(
-                            settingName: 'language',
-                            settingValue: val,
-                          );
-                        }
-                      },
-                    ),
-
-                    const Divider(height: 20),
-
-                    // --- PRIVACY & TELEMETRY ---
-                    _buildSectionHeader(context.strings.privacy, colorScheme),
-                    const SizedBox(height: 6),
-                    SwitchListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        isArabic
-                            ? 'إحصائيات الاستخدام المجهولة'
-                            : 'Anonymous usage statistics',
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      subtitle: Text(
-                        isArabic
-                            ? 'تساعد في تحسين التطبيق بإرسال مقاييس الأداء والأخطاء فقط. لا يتم إرسال روابط أو أسماء ملفات أو بيانات خاصة إطلاقاً.'
-                            : 'Shares anonymous crash and performance metrics to improve NetGet. URLs, filenames, and personal info are never collected.',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          fontSize: 10.5,
-                        ),
-                      ),
-                      value: _settings.analyticsEnabled,
-                      onChanged: (val) async {
-                        await _updateSettings(
-                          _settings.copyWith(analyticsEnabled: val),
-                        );
-                        await AnalyticsService.setEnabled(val);
-                        AnalyticsService.trackSettingChanged(
-                          settingName: 'analytics_enabled',
-                          settingValue: '$val',
-                        );
-                      },
-                    ),
-
-                    const SizedBox(height: 12),
-                    Center(
-                      child: Text(
-                        '${NetGetConstants.appName} v${NetGetConstants.appVersion}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                          fontSize: 10.5,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-      ),
-      actions: [
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(),
-          style: FilledButton.styleFrom(
-            visualDensity: VisualDensity.compact,
-            minimumSize: const Size(80, 32),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(4),
-            ),
+    final section = _section;
+    final settings = _settings;
+    return PopScope<void>(
+      canPop: section == null,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _section != null) setState(() => _section = null);
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          leading: section == null
+              ? null
+              : BackButton(onPressed: () => setState(() => _section = null)),
+          title: Text(
+            section == null
+                ? context.strings.settings
+                : _label(section.english, section.arabic),
           ),
-          child: Text(isArabic ? 'إغلاق' : 'Close'),
         ),
-      ],
-    );
-  }
-
-  Widget _buildSectionHeader(String title, ColorScheme colorScheme) {
-    return Text(
-      title,
-      style: TextStyle(
-        fontSize: 10.5,
-        fontWeight: FontWeight.w700,
-        color: colorScheme.onSurfaceVariant,
-        letterSpacing: 0.8,
-      ),
-    );
-  }
-
-  Widget _buildDropdownRow<T>({
-    required String label,
-    required T value,
-    required List<T> items,
-    required String Function(T) itemLabel,
-    required ValueChanged<T?> onChanged,
-  }) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Expanded(child: Text(label, style: const TextStyle(fontSize: 12.5))),
-        DropdownButton<T>(
-          value: value,
-          isDense: true,
-          items: items
-              .map(
-                (item) => DropdownMenuItem(
-                  value: item,
-                  child: Text(
-                    itemLabel(item),
-                    style: const TextStyle(fontSize: 12),
+        body: SafeArea(
+          top: false,
+          child: settings == null
+              ? const Center(child: CircularProgressIndicator())
+              : Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 680),
+                    child: ListView(
+                      key: ValueKey(section),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: ThreadTokens.space12,
+                        vertical: ThreadTokens.space8,
+                      ),
+                      children: section == null
+                          ? [
+                              for (final item in _Section.values)
+                                ListTile(
+                                  leading: Icon(item.icon),
+                                  title: Text(
+                                    _label(item.english, item.arabic),
+                                  ),
+                                  trailing: const Icon(Icons.chevron_right),
+                                  onTap: () => _open(item),
+                                ),
+                            ]
+                          : _contents(section, settings),
+                    ),
                   ),
                 ),
-              )
-              .toList(),
-          onChanged: onChanged,
         ),
-      ],
+      ),
+    );
+  }
+
+  List<Widget> _contents(_Section section, AppSettings settings) {
+    final strings = context.strings;
+    final manager = widget.manager;
+    switch (section) {
+      case _Section.downloads:
+        return [
+          _choice<int>(
+            strings.maxConcurrentDownloads,
+            settings.maxConcurrent,
+            [for (var i = 1; i <= 8; i++) i],
+            (value) => '$value',
+            (value) => _update(settings.copyWith(maxConcurrent: value)),
+          ),
+          SwitchListTile(
+            title: Text(
+              _label(
+                'Resume interrupted downloads',
+                'استئناف التنزيلات المنقطعة',
+              ),
+            ),
+            subtitle: Text(
+              _label(
+                'Resume when NetGet opens again',
+                'استأنف عند فتح التطبيق مجدداً',
+              ),
+            ),
+            value: settings.autoResumeInterrupted,
+            onChanged: (value) =>
+                _update(settings.copyWith(autoResumeInterrupted: value)),
+          ),
+        ];
+      case _Section.network:
+        return [
+          SwitchListTile(
+            title: Text(strings.downloadOverWifiOnly),
+            value: settings.wifiOnly,
+            onChanged: (value) => _update(settings.copyWith(wifiOnly: value)),
+          ),
+          _choice<int>(
+            strings.connectionsPerDownload,
+            settings.connectionsPerDownload,
+            [for (var i = 1; i <= NetGetConstants.maxConnections; i++) i],
+            (value) => '$value',
+            (value) =>
+                _update(settings.copyWith(connectionsPerDownload: value)),
+          ),
+          _choice<int>(
+            _label('Automatic retries', 'محاولات الإعادة التلقائية'),
+            settings.retryLimit,
+            [for (var i = 0; i <= 8; i++) i],
+            (value) => '$value',
+            (value) => _update(settings.copyWith(retryLimit: value)),
+          ),
+          _choice<SpeedMode>(
+            strings.speedLimiter,
+            settings.speedMode,
+            SpeedMode.values,
+            (value) => value == SpeedMode.unlimited
+                ? strings.unlimited
+                : '${value.bytesPerSec ~/ 1024} KB/s',
+            (value) => _update(settings.copyWith(speedMode: value)),
+          ),
+        ];
+      case _Section.storage:
+        return [
+          ListTile(
+            leading: const Icon(Icons.folder_outlined),
+            title: Text(
+              _label('NetGet download folder', 'مجلد تنزيلات NetGet'),
+            ),
+            subtitle: Text(
+              _label(
+                'Finished files stay in NetGet storage. Open a file menu to save a copy to another folder.',
+                'تبقى الملفات المكتملة في مساحة NetGet. افتح قائمة الملف لحفظ نسخة في مجلد آخر.',
+              ),
+            ),
+          ),
+        ];
+      case _Section.schedule:
+        return [
+          ListTile(
+            leading: const Icon(Icons.schedule),
+            title: Text(strings.queueScheduler),
+            subtitle: Text(
+              _label(
+                'Set the start and stop times for a queue.',
+                'حدّد وقت بدء قائمة الانتظار ووقت إيقافها.',
+              ),
+            ),
+            onTap: manager == null
+                ? null
+                : () => showQueueSchedulerDialog(context, manager),
+          ),
+        ];
+      case _Section.notifications:
+        return [
+          SwitchListTile(
+            title: Text(strings.completionSoundEffects),
+            value: settings.soundsEnabled,
+            onChanged: (value) =>
+                _update(settings.copyWith(soundsEnabled: value)),
+          ),
+          ListTile(
+            title: Text(
+              _label(
+                'Android notification settings',
+                'إعدادات إشعارات أندرويد',
+              ),
+            ),
+            onTap: NotificationPermissionService().openSettings,
+          ),
+        ];
+      case _Section.appearance:
+        return [
+          _choice<ThemeMode>(
+            strings.theme,
+            settings.themeMode,
+            ThemeMode.values,
+            (value) => switch (value) {
+              ThemeMode.system => strings.systemTheme,
+              ThemeMode.light => strings.lightTheme,
+              ThemeMode.dark => strings.darkTheme,
+            },
+            (value) {
+              widget.themeModeNotifier.value = value;
+              _update(settings.copyWith(themeMode: value));
+            },
+          ),
+        ];
+      case _Section.language:
+        return [
+          _choice<String>(
+            _label('App language', 'لغة التطبيق'),
+            settings.language,
+            const ['system', 'en', 'ar'],
+            (value) => switch (value) {
+              'ar' => 'العربية',
+              'en' => 'English',
+              _ => strings.systemTheme,
+            },
+            (value) {
+              _update(settings.copyWith(language: value));
+              widget.onLanguageChanged?.call(value);
+              AnalyticsService.trackSettingChanged(
+                settingName: 'language',
+                settingValue: value,
+              );
+            },
+          ),
+        ];
+      case _Section.privacy:
+        return [
+          SwitchListTile(
+            title: Text(
+              _label('Optional usage analytics', 'إحصاءات استخدام اختيارية'),
+            ),
+            subtitle: Text(strings.anonymousAnalyticsDesc),
+            value: settings.analyticsEnabled,
+            onChanged: (value) async {
+              await _update(settings.copyWith(analyticsEnabled: value));
+              await AnalyticsService.setEnabled(value);
+            },
+          ),
+        ];
+      case _Section.diagnostics:
+        return [
+          if (manager != null)
+            ListenableBuilder(
+              listenable: manager,
+              builder: (context, _) => ListTile(
+                title: Text(_label('Transfer engine', 'محرك التنزيل')),
+                subtitle: Text(
+                  _label(
+                    '${manager.activeTasks.length} active · ${manager.queuedCount} queued',
+                    '${manager.activeTasks.length} نشطة · ${manager.queuedCount} في الانتظار',
+                  ),
+                ),
+              ),
+            ),
+          ListTile(
+            title: Text('NetGet ${NetGetConstants.appVersion}'),
+            subtitle: Text(
+              _label('Copy version information', 'انسخ معلومات الإصدار'),
+            ),
+            onTap: () => Clipboard.setData(
+              const ClipboardData(text: NetGetConstants.appVersion),
+            ),
+          ),
+        ];
+      default:
+        return const [];
+    }
+  }
+
+  Widget _choice<T>(
+    String label,
+    T value,
+    List<T> choices,
+    String Function(T) itemLabel,
+    ValueChanged<T> onChanged,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.all(ThreadTokens.space12),
+      child: DropdownButtonFormField<T>(
+        initialValue: choices.contains(value) ? value : choices.first,
+        isExpanded: true,
+        decoration: InputDecoration(labelText: label),
+        items: [
+          for (final choice in choices)
+            DropdownMenuItem<T>(value: choice, child: Text(itemLabel(choice))),
+        ],
+        onChanged: (value) {
+          if (value != null) onChanged(value);
+        },
+      ),
     );
   }
 }

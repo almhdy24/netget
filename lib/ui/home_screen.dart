@@ -403,25 +403,23 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         onDeleteSelected: _bulkDelete,
                       )
                     : _buildStandardAppBar(context),
+                bottomNavigationBar: isWideScreen || _isSelectionMode
+                    ? null
+                    : _buildMobileActions(context),
                 body: Column(
                   children: [
-                    // Utilitarian desktop toolbar
-                    DesktopToolbar(
-                      manager: widget.manager,
-                      onAddLink: () => _showAddSheet(),
-                      onBatchAdd: () => _showBatchAddDialog(),
-                      onOpenSettings: () => SettingsDialog.show(
-                        context,
-                        settingsRepository: widget.settingsRepository,
-                        themeModeNotifier: widget.themeModeNotifier,
+                    if (isWideScreen)
+                      DesktopToolbar(
                         manager: widget.manager,
-                        onLanguageChanged: widget.onLanguageChanged,
+                        onAddLink: () => _showAddSheet(),
+                        onBatchAdd: () => _showBatchAddDialog(),
+                        onOpenSettings: () => _openSettings(context),
+                        isSelectionMode: _isSelectionMode,
+                        onDeleteSelected: _bulkDelete,
+                        isDense: _isDense,
+                        onToggleDense: () =>
+                            setState(() => _isDense = !_isDense),
                       ),
-                      isSelectionMode: _isSelectionMode,
-                      onDeleteSelected: _bulkDelete,
-                      isDense: _isDense,
-                      onToggleDense: () => setState(() => _isDense = !_isDense),
-                    ),
 
                     // Notification banner if permission missing
                     NotificationPermissionBanner(
@@ -438,12 +436,83 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     // Compact status footer
                     SafeArea(
                       top: false,
+                      bottom: isWideScreen || _isSelectionMode,
                       child: DownloadStatusFooter(manager: widget.manager),
                     ),
                   ],
                 ),
               );
             },
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openSettings(BuildContext context) => SettingsScreen.show(
+    context,
+    settingsRepository: widget.settingsRepository,
+    themeModeNotifier: widget.themeModeNotifier,
+    manager: widget.manager,
+    onLanguageChanged: widget.onLanguageChanged,
+  );
+
+  Widget _buildMobileActions(BuildContext context) {
+    final strings = context.strings;
+    final color = Theme.of(context).colorScheme;
+    return Material(
+      color: color.surface,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: ThreadTokens.space12,
+            vertical: ThreadTokens.space4,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: _showAddSheet,
+                  icon: const Icon(Icons.add),
+                  label: Text(strings.addUrl),
+                ),
+              ),
+              PopupMenuButton<VoidCallback>(
+                tooltip: strings.moreActions,
+                icon: const Icon(Icons.playlist_play),
+                onSelected: (action) => action(),
+                itemBuilder: (context) => [
+                  PopupMenuItem(
+                    value: _showBatchAddDialog,
+                    child: Text(strings.batchAdd),
+                  ),
+                  PopupMenuItem(
+                    enabled: widget.manager.activeTasks.isNotEmpty,
+                    value: () => widget.manager.pauseAll(),
+                    child: Text(strings.pauseAll),
+                  ),
+                  PopupMenuItem(
+                    enabled:
+                        widget.manager.pausedTasks.isNotEmpty ||
+                        widget.manager.failedTasks.isNotEmpty,
+                    value: () => widget.manager.resumeAll(),
+                    child: Text(strings.resumeAll),
+                  ),
+                  PopupMenuItem(
+                    value: () => setState(() => _isDense = !_isDense),
+                    child: Text(
+                      _isDense ? strings.cardView : strings.tableView,
+                    ),
+                  ),
+                ],
+              ),
+              IconButton(
+                tooltip: strings.settings,
+                icon: const Icon(Icons.settings_outlined),
+                onPressed: () => _openSettings(context),
+              ),
+            ],
           ),
         ),
       ),

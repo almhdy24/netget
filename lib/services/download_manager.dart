@@ -434,6 +434,12 @@ class DownloadManager extends ChangeNotifier {
     );
   }
 
+  void syncNotificationSounds() {
+    unawaited(
+      _invokeNative('setSoundsEnabled', {'enabled': _settings.soundsEnabled}),
+    );
+  }
+
   AppSettings get settings => _settings;
   DataBudgetService get budgetService => _budgetService;
   IntegrityService get integrityService => _integrityService;
@@ -445,6 +451,7 @@ class DownloadManager extends ChangeNotifier {
       setSpeedMode(newSettings.speedMode);
     }
     _startBudgetTimer();
+    syncNotificationSounds();
     evaluatePolicyAndWindows();
     notifyListeners();
   }
@@ -1272,6 +1279,36 @@ class DownloadManager extends ChangeNotifier {
 
     _processQueue();
   }
+
+  Future<void> renameCompletedFile(
+    String id,
+    String input,
+  ) => _serializeTaskCommand(id, () async {
+    final task = _store.getById(id);
+    if (task == null || !task.status.isCompleted) return;
+    if (input.trim().isEmpty)
+      throw const FormatException('A filename is required');
+    final source = File(task.savePath);
+    final name = NetGetUtils.sanitizeFileName(input);
+    final target = p.join(source.parent.path, name);
+    if (source.path == target) return;
+    if (await FileSystemEntity.type(target) != FileSystemEntityType.notFound ||
+        _store.tasks.any((other) => other.savePath == target) ||
+        !_finalizingPaths.add(target)) {
+      throw const FileSystemException('A file with that name already exists');
+    }
+    try {
+      await source.rename(target);
+      _store.update(
+        id,
+        (t) => t.copyWith(fileName: name, savePath: target),
+        notifyAggregate: true,
+      );
+      await saveImmediate();
+    } finally {
+      _finalizingPaths.remove(target);
+    }
+  });
 
   /// Deletes a task from history, optionally deleting the file from storage.
   Future<void> deleteTask(String id, {bool deleteFile = false}) =>

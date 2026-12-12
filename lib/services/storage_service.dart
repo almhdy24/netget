@@ -197,6 +197,19 @@ class StorageService {
     return targetFilePath;
   }
 
+  /// Saves a user-selected copy through Android's document picker.
+  Future<bool> exportFile(String filePath) async {
+    if (!Platform.isAndroid) return false;
+    return await _platform.invokeMethod<bool>('exportFile', {
+          'path': filePath,
+        }) ??
+        false;
+  }
+
+  Future<String?> importLinkText() => Platform.isAndroid
+      ? _platform.invokeMethod<String>('importLinkText')
+      : Future.value();
+
   /// Opens the file using the native Android intent and FileProvider.
   Future<bool> openFile(String filePath) async {
     if (Platform.isAndroid) {

@@ -137,6 +137,9 @@ void main() {
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
 
+    await tester.tap(find.widgetWithText(ListTile, 'Language'));
+    await tester.pumpAndSettle();
+
     final language = find.byType(DropdownButton<String>);
     await tester.ensureVisible(language);
     await tester.tap(language);
@@ -145,7 +148,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(settings.settings.language, 'ar');
-    expect(find.text('اللغة'), findsOneWidget);
+    expect(find.text('لغة التطبيق'), findsOneWidget);
     expect(
       Directionality.of(tester.element(find.byType(HomeScreen))),
       TextDirection.rtl,
@@ -158,7 +161,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(settings.settings.language, 'en');
-    expect(find.text('Language'), findsOneWidget);
+    expect(find.text('App language'), findsOneWidget);
     expect(
       Directionality.of(tester.element(find.byType(HomeScreen))),
       TextDirection.ltr,

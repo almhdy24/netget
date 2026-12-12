@@ -4,13 +4,15 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/constants.dart';
-import '../../core/theme.dart';
+import '../../core/design_tokens.dart';
 import '../../core/utils.dart';
 import '../../models/data_budget.dart';
 import '../../models/download_task.dart';
+import '../../services/download_http_transport.dart';
 import '../../services/download_manager.dart';
 import '../../services/notification_permission_service.dart';
 import '../dialogs/batch_add_dialog.dart';
+import 'category_sidebar.dart';
 
 class AddDownloadSheet extends StatefulWidget {
   final DownloadManager manager;
@@ -52,254 +54,259 @@ class AddDownloadSheet extends StatefulWidget {
 }
 
 class _AddDownloadSheetState extends State<AddDownloadSheet> {
-  late final TextEditingController _urlController;
-  late final TextEditingController _nameController;
-  late final TextEditingController _subFolderController;
-  late final TextEditingController _mirrorsController;
+  late final TextEditingController _url;
+  final _name = TextEditingController();
+  final _folder = TextEditingController();
+  final _mirrors = TextEditingController();
+  final _checksum = TextEditingController();
+  final _speed = TextEditingController();
 
-  bool _isAutoName = true;
-  bool _isAnalyzing = false;
-  String? _errorText;
-  bool _isSubmitting = false;
-
-  // Analysis state
   UrlAnalysisResult? _analysis;
-  DownloadCategory _selectedCategory = DownloadCategory.other;
-  int _connections = 1;
-  NetworkPolicy _selectedNetworkPolicy = NetworkPolicy.anyNetwork;
-  DownloadTask? _duplicateTask;
-  bool _allowDuplicateDownload = false;
+  DownloadCategory _category = DownloadCategory.other;
+  late int _connections;
+  late NetworkPolicy _policy;
+  late String _queue;
+  int _priority = 0;
+  bool _chargingOnly = false;
+  bool _nameEdited = false;
+  bool _inspecting = false;
+  bool _saving = false;
+  String? _error;
+  int _inspection = 0;
+
+  bool get _arabic => Directionality.of(context) == TextDirection.rtl;
+  String _t(String english, String arabic) => _arabic ? arabic : english;
 
   @override
   void initState() {
     super.initState();
+    _url = TextEditingController(text: widget.initialUrl?.trim() ?? '');
     _connections = widget.manager.settings.connectionsPerDownload;
-    _selectedNetworkPolicy = widget.manager.settings.defaultNetworkPolicy;
-    final startUrl = widget.initialUrl?.trim() ?? '';
-    _urlController = TextEditingController(text: startUrl);
-    _nameController = TextEditingController();
-    _subFolderController = TextEditingController();
-    _mirrorsController = TextEditingController();
-
-    if (startUrl.isNotEmpty) {
-      _nameController.text = NetGetUtils.extractFileNameFromUrl(startUrl);
-      _selectedCategory = NetGetUtils.classifyCategory(_nameController.text);
-      _subFolderController.text = _selectedCategory.folderName;
-      _checkForDuplicateAndAnalyze(startUrl);
+    _policy = widget.manager.settings.defaultNetworkPolicy;
+    _queue = widget.manager.namedQueues.first;
+    if (_url.text.isNotEmpty) {
+      _updateName(_url.text);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_inspect());
+      });
     }
-
-    _urlController.addListener(_onUrlChanged);
-  }
-
-  void _onUrlChanged() {
-    final text = _urlController.text.trim();
-    if (_isAutoName) {
-      if (text.isNotEmpty) {
-        final autoName = NetGetUtils.extractFileNameFromUrl(text);
-        _nameController.text = autoName;
-        _selectedCategory = NetGetUtils.classifyCategory(autoName);
-        _subFolderController.text = _selectedCategory.folderName;
-      } else {
-        _nameController.clear();
-      }
-    }
-    _duplicateTask = null;
-    _allowDuplicateDownload = false;
   }
 
   @override
   void dispose() {
-    _urlController.dispose();
-    _nameController.dispose();
-    _subFolderController.dispose();
-    _mirrorsController.dispose();
+    for (final controller in [
+      _url,
+      _name,
+      _folder,
+      _mirrors,
+      _checksum,
+      _speed,
+    ]) {
+      controller.dispose();
+    }
     super.dispose();
   }
 
-  Future<void> _pasteFromClipboard() async {
-    final data = await Clipboard.getData(Clipboard.kTextPlain);
-    final text = data?.text?.trim() ?? '';
-    if (text.isNotEmpty) {
-      _urlController.text = text;
-      _onUrlChanged();
-      unawaited(_checkForDuplicateAndAnalyze(text));
-    }
+  void _updateName(String value) {
+    if (_nameEdited || value.isEmpty) return;
+    _name.text = NetGetUtils.extractFileNameFromUrl(value);
+    _category = NetGetUtils.classifyCategory(_name.text);
   }
 
-  Future<void> _checkForDuplicateAndAnalyze(String url) async {
-    final clean = url.trim();
-    if (clean.isEmpty) return;
-
-    // Duplicate check
-    final dup = widget.manager.findTaskByUrl(clean);
-    if (dup != null && !_allowDuplicateDownload) {
-      setState(() {
-        _duplicateTask = dup;
-      });
-    }
-
-    // Run quick link analysis
+  void _linkChanged(String value) {
     setState(() {
-      _isAnalyzing = true;
-      _errorText = null;
+      _inspection++;
+      _analysis = null;
+      _inspecting = false;
+      _error = null;
+      _updateName(value.trim());
     });
+  }
 
+  Future<void> _paste() async {
+    final value = (await Clipboard.getData(Clipboard.kTextPlain))?.text?.trim();
+    if (!mounted || value == null || value.isEmpty) return;
+    _url.text = value;
+    _linkChanged(value);
+    if (DownloadHttpTransport.parseUrl(value) != null) await _inspect();
+  }
+
+  Future<void> _inspect() async {
+    final uri = DownloadHttpTransport.parseUrl(_url.text);
+    if (uri == null) {
+      setState(
+        () => _error = _t(
+          'Enter a valid HTTP or HTTPS link.',
+          'أدخل رابط HTTP أو HTTPS صالحاً.',
+        ),
+      );
+      return;
+    }
+    final inspection = ++_inspection;
+    setState(() {
+      _inspecting = true;
+      _error = null;
+    });
     try {
-      final result = await widget.manager.analyzeUrl(clean);
-      if (mounted) {
-        setState(() {
-          _analysis = result;
-          _isAnalyzing = false;
-          if (_isAutoName && result.fileName.isNotEmpty) {
-            _nameController.text = result.fileName;
-          }
-          _selectedCategory = result.category;
-          _subFolderController.text = result.category.folderName;
-          if (!result.resumable) {
-            _connections = 1;
-          }
-        });
-      }
+      final analysis = await widget.manager.analyzeUrl(uri.toString());
+      if (!mounted || inspection != _inspection) return;
+      setState(() {
+        _analysis = analysis;
+        if (!_nameEdited) {
+          _name.text = analysis.fileName;
+          _category = analysis.category == DownloadCategory.all
+              ? DownloadCategory.other
+              : analysis.category;
+        }
+        if (!analysis.resumable) _connections = 1;
+      });
     } catch (_) {
-      if (mounted) {
-        setState(() {
-          _isAnalyzing = false;
-        });
+      if (!mounted || inspection != _inspection) return;
+      setState(
+        () => _error = _t(
+          'Could not inspect this link. Check the connection or queue it for later.',
+          'تعذّر فحص الرابط. تحقّق من الاتصال أو أضفه إلى قائمة الانتظار.',
+        ),
+      );
+    } finally {
+      if (mounted && inspection == _inspection) {
+        setState(() => _inspecting = false);
       }
     }
   }
 
   Future<void> _submit({required bool startNow}) async {
-    final url = _urlController.text.trim();
-    if (url.isEmpty) {
-      setState(() => _errorText = 'Please enter a download URL');
-      return;
-    }
-
-    final uri = Uri.tryParse(url);
-    if (uri == null || (!uri.isScheme('http') && !uri.isScheme('https'))) {
+    if (_saving) return;
+    final uri = DownloadHttpTransport.parseUrl(_url.text);
+    final speed = _speed.text.trim().isEmpty
+        ? 0
+        : int.tryParse(_speed.text.trim());
+    final checksum = _checksum.text.trim();
+    if (uri == null ||
+        speed == null ||
+        speed < 0 ||
+        speed > 102400 ||
+        (checksum.isNotEmpty &&
+            !RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(checksum))) {
       setState(
-        () => _errorText = 'Only http:// and https:// URLs are supported',
+        () => _error = uri == null
+            ? _t(
+                'Enter a valid HTTP or HTTPS link.',
+                'أدخل رابط HTTP أو HTTPS صالحاً.',
+              )
+            : _t(
+                'Check the speed limit and SHA-256 checksum.',
+                'تحقّق من حد السرعة وبصمة SHA-256.',
+              ),
       );
       return;
     }
 
-    if (_duplicateTask != null && !_allowDuplicateDownload) {
-      _showDuplicateDialog();
-      return;
-    }
-
-    setState(() {
-      _errorText = null;
-      _isSubmitting = true;
-    });
-
+    setState(() => _saving = true);
     try {
+      final duplicate = widget.manager.findTaskByUrl(uri.toString());
+      if (duplicate != null) {
+        final proceed = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: Text(_t('Link already added', 'الرابط مضاف بالفعل')),
+            content: Text(duplicate.fileName),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: Text(context.strings.cancel),
+              ),
+              if (widget.onOpenExisting != null)
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext, null),
+                  child: Text(_t('Open existing', 'افتح التنزيل الموجود')),
+                ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: Text(_t('Add another copy', 'أضف نسخة أخرى')),
+              ),
+            ],
+          ),
+        );
+        if (!mounted) return;
+        if (proceed != true) {
+          if (proceed == null && widget.onOpenExisting != null) {
+            Navigator.pop(context);
+            widget.onOpenExisting!(duplicate);
+          }
+          return;
+        }
+      }
       if (startNow && widget.permissionService != null) {
         await widget.permissionService!.maybePromptForDownload(context);
       }
       if (!mounted) return;
-
-      final customName = _nameController.text.trim();
-      final subFolder = _subFolderController.text.trim();
-      final rawMirrors = _mirrorsController.text.trim();
-      final mirrors = rawMirrors.isNotEmpty
-          ? rawMirrors
-                .split(RegExp(r'[\r\n,]+'))
-                .map((s) => s.trim())
-                .where((s) => s.isNotEmpty && s != url)
-                .toList()
-          : null;
-
+      final analysis = _analysis;
+      final mirrors = _mirrors.text
+          .split(RegExp(r'[\r\n]+'))
+          .map(DownloadHttpTransport.parseUrl)
+          .whereType<Uri>()
+          .where((item) => item != uri)
+          .map((item) => item.toString())
+          .toSet()
+          .toList();
       await widget.manager.addDownload(
-        url: url,
-        customFileName: customName.isNotEmpty ? customName : null,
+        url: uri.toString(),
+        customFileName: _name.text,
+        category: _category,
+        subFolder: _folder.text,
+        queueName: _queue,
         startNow: startNow,
-        category: _selectedCategory,
+        resumable: analysis?.resumable,
+        totalBytes: analysis?.totalBytes,
+        etag: analysis?.etag,
+        lastModified: analysis?.lastModified,
         connectionCount: _connections,
-        subFolder: subFolder.isNotEmpty ? subFolder : null,
-        totalBytes: _analysis?.totalBytes,
-        resumable: _analysis?.resumable,
-        etag: _analysis?.etag,
-        lastModified: _analysis?.lastModified,
-        networkPolicy: _selectedNetworkPolicy,
+        networkPolicy: _policy,
+        expectedSha256: checksum.isEmpty ? null : checksum,
+        speedLimit: speed * 1024,
+        priority: _priority,
+        chargingOnly: _chargingOnly,
         mirrors: mirrors,
-        source: widget.initialUrl != null ? 'clipboard' : 'link',
+        source: widget.initialUrl == null ? 'link' : 'clipboard',
       );
-
+      if (mounted) Navigator.pop(context);
+    } catch (_) {
       if (mounted) {
-        Navigator.of(context).pop();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              startNow ? 'Download started' : 'Added to queue (Download later)',
-            ),
-            duration: const Duration(seconds: 2),
+        setState(
+          () => _error = _t(
+            'Could not add the download. Check the link and available storage.',
+            'تعذّرت إضافة التنزيل. تحقّق من الرابط ومساحة التخزين.',
           ),
         );
       }
-    } catch (e) {
-      setState(() {
-        _errorText = e.toString().replaceFirst('Exception: ', '');
-        _isSubmitting = false;
-      });
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
   }
 
-  void _showDuplicateDialog() {
-    final dup = _duplicateTask;
-    if (dup == null) return;
-
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Row(
-          children: [
-            Icon(
-              Icons.content_copy_rounded,
-              color: Color(0xFFF57C00),
-              size: 22,
-            ),
-            SizedBox(width: 8),
-            Text('Duplicate URL Detected'),
-          ],
-        ),
-        content: Text(
-          'This exact URL is already tracked as:\n"${dup.fileName}" (${dup.status.label}).\n\nWhat would you like to do?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              Navigator.of(ctx).pop();
-              Navigator.of(context).pop();
-              widget.onOpenExisting?.call(dup);
-            },
-            child: const Text('Open Existing'),
-          ),
-          TextButton(
-            onPressed: () {
-              Navigator.of(ctx).pop();
-              setState(() {
-                _isAutoName = false;
-                _nameController.text = 'copy_${_nameController.text}';
-                _allowDuplicateDownload = true;
-                _duplicateTask = null;
-              });
-            },
-            child: const Text('Rename'),
-          ),
-          FilledButton(
-            onPressed: () {
-              Navigator.of(ctx).pop();
-              setState(() {
-                _allowDuplicateDownload = true;
-                _duplicateTask = null;
-              });
-              _submit(startNow: true);
-            },
-            child: const Text('Download Again'),
-          ),
+  Widget _choice<T>(
+    String label,
+    T selected,
+    Map<T, String> options,
+    ValueChanged<T> changed,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: ThreadTokens.space12),
+      child: DropdownButtonFormField<T>(
+        key: ValueKey((label, selected)),
+        initialValue: selected,
+        isExpanded: true,
+        decoration: InputDecoration(labelText: label),
+        items: [
+          for (final item in options.entries)
+            DropdownMenuItem<T>(value: item.key, child: Text(item.value)),
         ],
+        onChanged: _saving
+            ? null
+            : (value) {
+                if (value != null) changed(value);
+              },
       ),
     );
   }
@@ -307,591 +314,254 @@ class _AddDownloadSheetState extends State<AddDownloadSheet> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final mediaQuery = MediaQuery.of(context);
-    final bottomNavPadding = max(
-      mediaQuery.viewPadding.bottom,
-      mediaQuery.padding.bottom,
-    );
-    final keyboardInset = mediaQuery.viewInsets.bottom;
-    // Dynamic inset: when keyboard is shown, pad for keyboard; when hidden, pad for navigation bar
-    final effectiveBottomPadding = keyboardInset > 0
-        ? keyboardInset + 16.0
-        : bottomNavPadding + 20.0;
-
+    final media = MediaQuery.of(context);
+    final strings = context.strings;
     final analysis = _analysis;
-    final sizeStr = analysis != null && analysis.totalBytes > 0
-        ? NetGetUtils.formatBytes(analysis.totalBytes)
-        : (analysis != null ? 'Unknown (Streaming)' : 'Analyzing...');
-
-    final isResumable = analysis?.resumable ?? true;
-
+    final bodyHeight =
+        media.size.height - media.viewInsets.bottom - media.padding.top;
     return Material(
       color: theme.colorScheme.surface,
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(8)),
+      borderRadius: const BorderRadius.vertical(
+        top: Radius.circular(ThreadTokens.radiusMd),
+      ),
       clipBehavior: Clip.antiAlias,
-      child: Container(
-        constraints: BoxConstraints(maxHeight: mediaQuery.size.height * 0.88),
-        padding: EdgeInsets.fromLTRB(20, 14, 20, effectiveBottomPadding),
-        child: SingleChildScrollView(
+      child: Padding(
+        padding: EdgeInsets.only(
+          bottom: max(media.viewInsets.bottom, media.viewPadding.bottom),
+        ),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: max(0.0, bodyHeight - media.viewPadding.bottom),
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Drag handle
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: isDark
-                        ? const Color(0xFF383E46)
-                        : const Color(0xFFD6DBE2),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-
-              // Header
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Row(
-                      children: [
-                        Image.asset(
-                          'assets/branding/add_link.png',
-                          width: 22,
-                          height: 22,
-                          color: theme.colorScheme.primary,
-                          excludeFromSemantics: true,
-                        ),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Text(
-                            context.strings.addUrl,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (_isAnalyzing) ...[
-                    const SizedBox(width: 8),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          context.strings.analyzingLink,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontSize: 11,
-                            color: theme.colorScheme.primary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ],
-              ),
-              const SizedBox(height: 14),
-
-              // Duplicate warning banner if duplicate detected
-              if (_duplicateTask != null && !_allowDuplicateDownload) ...[
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF57C00).withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(4),
-                    border: Border.all(
-                      color: const Color(0xFFF57C00).withValues(alpha: 0.3),
-                    ),
-                  ),
-                  child: Row(
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(ThreadTokens.space16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(
-                        Icons.warning_amber_rounded,
-                        color: Color(0xFFF57C00),
-                        size: 20,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Duplicate link already in queue ("${_duplicateTask!.fileName}")',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                            color: Color(0xFFE65100),
-                          ),
-                        ),
-                      ),
-                      TextButton(
-                        onPressed: _showDuplicateDialog,
-                        style: TextButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                        ),
-                        child: const Text('Options'),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 10),
-              ],
-
-              // URL Input
-              TextField(
-                controller: _urlController,
-                textDirection: TextDirection.ltr,
-                keyboardType: TextInputType.url,
-                textInputAction: TextInputAction.next,
-                onSubmitted: (val) => _checkForDuplicateAndAnalyze(val),
-                decoration: InputDecoration(
-                  labelText: context.strings.downloadLink,
-                  hintText: 'https://example.com/file.zip',
-                  prefixIcon: const Icon(Icons.link_rounded, size: 20),
-                  suffixIcon: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        icon: const Icon(Icons.refresh_rounded, size: 18),
-                        tooltip: context.strings.checkLink,
-                        onPressed: () =>
-                            _checkForDuplicateAndAnalyze(_urlController.text),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.content_paste_rounded, size: 18),
-                        tooltip: context.strings.pasteFromClipboard,
-                        onPressed: _pasteFromClipboard,
-                      ),
-                    ],
-                  ),
-                  errorText: _errorText,
-                ),
-              ),
-              if (_urlController.text
-                      .split(RegExp(r'[\r\n]+'))
-                      .where(
-                        (s) =>
-                            s.trim().startsWith('http://') ||
-                            s.trim().startsWith('https://'),
-                      )
-                      .length >
-                  1) ...[
-                const SizedBox(height: 6),
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: FilledButton.tonalIcon(
-                    icon: const Icon(Icons.playlist_add_rounded, size: 16),
-                    label: Text(
-                      Directionality.of(context) == TextDirection.rtl
-                          ? 'تحويل إلى إضافة دفعة روابط'
-                          : 'Convert to Batch Add',
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                    onPressed: () {
-                      final text = _urlController.text;
-                      Navigator.of(context).pop();
-                      BatchAddDialog.show(
-                        context,
-                        manager: widget.manager,
-                        initialText: text,
-                      );
-                    },
-                  ),
-                ),
-              ],
-              const SizedBox(height: 10),
-
-              // File Name Input
-              TextField(
-                controller: _nameController,
-                textInputAction: TextInputAction.next,
-                onChanged: (text) {
-                  if (_isAutoName && text.isNotEmpty) {
-                    _isAutoName = false;
-                  }
-                },
-                decoration: InputDecoration(
-                  labelText: context.strings.byName,
-                  hintText: 'Auto-detected',
-                  prefixIcon: const Icon(Icons.description_outlined, size: 20),
-                ),
-              ),
-              const SizedBox(height: 12),
-
-              // Metadata card: Size, Resume support, Category
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: isDark
-                      ? const Color(0xFF14171A)
-                      : const Color(0xFFF3F5F8),
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border.all(
-                    color: isDark
-                        ? const Color(0xFF262B32)
-                        : const Color(0xFFE2E6EC),
-                  ),
-                ),
-                child: Column(
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Flexible(
-                          child: _buildMetaChip(
-                            context,
-                            label: 'Size',
-                            value: sizeStr,
-                            icon: Icons.data_usage_rounded,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Flexible(child: _buildResumeChip(context, isResumable)),
-                      ],
-                    ),
-                    const Divider(height: 16),
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.folder_outlined,
-                          size: 16,
-                          color: Colors.grey,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          'Category:',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: DropdownButtonHideUnderline(
-                            child: DropdownButton<DownloadCategory>(
-                              value: _selectedCategory,
-                              isDense: true,
-                              isExpanded: true,
-                              iconSize: 18,
-                              items: DownloadCategory.values
-                                  .where((c) => c != DownloadCategory.all)
-                                  .map(
-                                    (cat) => DropdownMenuItem(
-                                      value: cat,
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(
-                                            NetGetUtils.getCategoryIcon(cat),
-                                            size: 15,
-                                            color: theme.colorScheme.primary,
-                                          ),
-                                          const SizedBox(width: 6),
-                                          Flexible(
-                                            child: Text(
-                                              cat.label,
-                                              style: const TextStyle(
-                                                fontSize: 12,
-                                              ),
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  )
-                                  .toList(),
-                              onChanged: (cat) {
-                                if (cat != null) {
-                                  setState(() {
-                                    _selectedCategory = cat;
-                                    _subFolderController.text = cat.folderName;
-                                  });
-                                }
-                              },
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-
-              // Save to folder field
-              TextField(
-                controller: _subFolderController,
-                decoration: const InputDecoration(
-                  labelText: 'Save Subfolder',
-                  hintText: 'e.g. Video, Documents, ISO',
-                  prefixIcon: Icon(Icons.create_new_folder_outlined, size: 20),
-                  helperText: 'Folder within NetGet downloads',
-                ),
-              ),
-              const SizedBox(height: 12),
-
-              // Connections selector (1/2/4, default 1)
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Expanded(
-                        child: Text(
-                          'Connections (multi-connection beta):',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        _connections == 1
-                            ? '1 connection'
-                            : '$_connections connections',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          color: theme.colorScheme.primary,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  SizedBox(
-                    width: double.infinity,
-                    child: SegmentedButton<int>(
-                      segments: const [
-                        ButtonSegment(value: 1, label: Text('1 (Standard)')),
-                        ButtonSegment(value: 2, label: Text('2 (Beta)')),
-                        ButtonSegment(value: 4, label: Text('4 (Beta)')),
-                      ],
-                      selected: {_connections},
-                      onSelectionChanged: isResumable
-                          ? (sel) => setState(() => _connections = sel.first)
-                          : null,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        Directionality.of(context) == TextDirection.rtl
-                            ? 'سياسة الشبكة:'
-                            : 'Network Policy:',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  SizedBox(
-                    width: double.infinity,
-                    child: SegmentedButton<NetworkPolicy>(
-                      segments: [
-                        ButtonSegment(
-                          value: NetworkPolicy.anyNetwork,
-                          label: Text(
-                            Directionality.of(context) == TextDirection.rtl
-                                ? 'أي شبكة'
-                                : 'Any Net',
-                          ),
-                        ),
-                        ButtonSegment(
-                          value: NetworkPolicy.wifiOnly,
-                          label: Text(
-                            Directionality.of(context) == TextDirection.rtl
-                                ? 'واي-فاي فقط'
-                                : 'Wi-Fi Only',
-                          ),
-                        ),
-                        ButtonSegment(
-                          value: NetworkPolicy.wifiOrFreeWindow,
-                          label: Text(
-                            Directionality.of(context) == TextDirection.rtl
-                                ? 'ليلي / مجاني'
-                                : 'Night / Free',
-                          ),
-                        ),
-                      ],
-                      selected: {_selectedNetworkPolicy},
-                      onSelectionChanged: (sel) {
-                        setState(() => _selectedNetworkPolicy = sel.first);
-                      },
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  ExpansionTile(
-                    tilePadding: EdgeInsets.zero,
-                    childrenPadding: const EdgeInsets.only(bottom: 8),
-                    title: Row(
-                      children: [
-                        const Icon(Icons.alt_route_rounded, size: 16),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            Directionality.of(context) == TextDirection.rtl
-                                ? 'روابط بديلة (Mirrors - اختياري)'
-                                : 'Alternative Mirrors (Optional)',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                    children: [
+                      Text(strings.addUrl, style: theme.textTheme.titleLarge),
+                      const SizedBox(height: ThreadTokens.space16),
                       TextField(
-                        controller: _mirrorsController,
-                        maxLines: 2,
+                        controller: _url,
+                        enabled: !_saving,
+                        onChanged: _linkChanged,
+                        onSubmitted: (_) => _inspect(),
+                        keyboardType: TextInputType.url,
+                        textDirection: TextDirection.ltr,
                         decoration: InputDecoration(
-                          hintText:
-                              Directionality.of(context) == TextDirection.rtl
-                              ? 'أدخل روابط بديلة (رابط لكل سطر)...'
-                              : 'Enter backup mirrors (one URL per line)...',
-                          hintStyle: const TextStyle(fontSize: 11),
-                          border: const OutlineInputBorder(),
+                          labelText: strings.downloadLink,
+                          hintText: 'https://example.com/file.zip',
+                          suffixIcon: IconButton(
+                            onPressed: _saving ? null : _paste,
+                            tooltip: strings.pasteFromClipboard,
+                            icon: const Icon(Icons.content_paste_outlined),
+                          ),
                         ),
+                      ),
+                      if (_url.text.split(RegExp(r'[\r\n]+')).length > 1)
+                        TextButton.icon(
+                          onPressed: () {
+                            final linkText = _url.text;
+                            final navigator = Navigator.of(context);
+                            navigator.pop();
+                            BatchAddDialog.show(
+                              navigator.context,
+                              manager: widget.manager,
+                              initialText: linkText,
+                            );
+                          },
+                          icon: const Icon(Icons.playlist_add),
+                          label: Text(strings.batchAdd),
+                        )
+                      else
+                        TextButton.icon(
+                          onPressed: _inspecting || _saving ? null : _inspect,
+                          icon: _inspecting
+                              ? const SizedBox.square(
+                                  dimension: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.info_outline),
+                          label: Text(
+                            _t('Check file details', 'افحص معلومات الملف'),
+                          ),
+                        ),
+                      if (_error != null)
+                        Padding(
+                          padding: const EdgeInsets.only(
+                            bottom: ThreadTokens.space8,
+                          ),
+                          child: Text(
+                            _error!,
+                            style: TextStyle(color: theme.colorScheme.error),
+                          ),
+                        ),
+                      if (analysis != null) ...[
+                        Wrap(
+                          spacing: ThreadTokens.space12,
+                          runSpacing: ThreadTokens.space4,
+                          children: [
+                            Text(
+                              analysis.totalBytes >= 0
+                                  ? NetGetUtils.formatBytes(analysis.totalBytes)
+                                  : _t('Unknown size', 'الحجم غير معروف'),
+                            ),
+                            Text(
+                              analysis.resumable
+                                  ? _t('Can resume', 'يمكن الاستئناف')
+                                  : _t(
+                                      'Restarts after interruption',
+                                      'يبدأ من جديد بعد الانقطاع',
+                                    ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: ThreadTokens.space12),
+                      ],
+                      TextField(
+                        controller: _name,
+                        enabled: !_saving,
+                        onChanged: (_) => _nameEdited = true,
+                        decoration: InputDecoration(labelText: strings.byName),
+                      ),
+                      const SizedBox(height: ThreadTokens.space12),
+                      _choice(strings.fileType, _category, {
+                        for (final category in DownloadCategory.values)
+                          if (category != DownloadCategory.all)
+                            category: localizedCategory(strings, category),
+                      }, (category) => setState(() => _category = category)),
+                      ExpansionTile(
+                        tilePadding: EdgeInsets.zero,
+                        title: Text(_t('Transfer options', 'خيارات التنزيل')),
+                        children: [
+                          TextField(
+                            controller: _folder,
+                            decoration: InputDecoration(
+                              labelText: _t(
+                                'Subfolder in NetGet',
+                                'مجلد فرعي في NetGet',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: ThreadTokens.space12),
+                          _choice(
+                            strings.connectionsPerDownload,
+                            _connections,
+                            {
+                              for (
+                                var i = 1;
+                                i <= NetGetConstants.maxConnections;
+                                i++
+                              )
+                                i: '$i',
+                            },
+                            (count) => setState(() => _connections = count),
+                          ),
+                          _choice(
+                            _t('Network policy', 'سياسة الشبكة'),
+                            _policy,
+                            {
+                              NetworkPolicy.anyNetwork: _t(
+                                'Any network',
+                                'أي شبكة',
+                              ),
+                              NetworkPolicy.wifiOnly: _t(
+                                'Wi-Fi only',
+                                'واي فاي فقط',
+                              ),
+                              NetworkPolicy.wifiOrFreeWindow: _t(
+                                'Wi-Fi or configured hours',
+                                'واي فاي أو الساعات المحددة',
+                              ),
+                            },
+                            (policy) => setState(() => _policy = policy),
+                          ),
+                          _choice(strings.queueName, _queue, {
+                            for (final item in widget.manager.namedQueues)
+                              item: item,
+                          }, (queue) => setState(() => _queue = queue)),
+                          _choice(_t('Priority', 'الأولوية'), _priority, {
+                            0: _t('Normal', 'عادية'),
+                            1: _t('High', 'عالية'),
+                            2: _t('First', 'عاجلة'),
+                          }, (value) => setState(() => _priority = value)),
+                          TextField(
+                            controller: _speed,
+                            keyboardType: TextInputType.number,
+                            decoration: InputDecoration(
+                              labelText: _t(
+                                'Speed limit in KB/s',
+                                'حد السرعة بالكيلوبايت/ث',
+                              ),
+                              hintText: _t(
+                                '0 uses the global limit',
+                                '٠ يستخدم الحد العام',
+                              ),
+                            ),
+                          ),
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(
+                              _t('Only while charging', 'أثناء الشحن فقط'),
+                            ),
+                            value: _chargingOnly,
+                            onChanged: (value) =>
+                                setState(() => _chargingOnly = value),
+                          ),
+                          TextField(
+                            controller: _mirrors,
+                            maxLines: 3,
+                            textDirection: TextDirection.ltr,
+                            decoration: InputDecoration(
+                              labelText: strings.mirrors,
+                            ),
+                          ),
+                          const SizedBox(height: ThreadTokens.space12),
+                          TextField(
+                            controller: _checksum,
+                            textDirection: TextDirection.ltr,
+                            decoration: InputDecoration(
+                              labelText: _t(
+                                'Expected SHA-256',
+                                'بصمة SHA-256 المتوقعة',
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
-                ],
+                ),
               ),
-              const SizedBox(height: 16),
-
-              // Action Buttons: [Download later] [Start now]
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: _isSubmitting
+              const Divider(),
+              Padding(
+                padding: const EdgeInsets.all(ThreadTokens.space12),
+                child: OverflowBar(
+                  spacing: ThreadTokens.space8,
+                  overflowSpacing: ThreadTokens.space4,
+                  alignment: MainAxisAlignment.end,
+                  children: [
+                    OutlinedButton(
+                      onPressed: _saving
                           ? null
                           : () => _submit(startNow: false),
-                      style: OutlinedButton.styleFrom(
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                      ),
-                      child: Text(context.strings.downloadLater),
+                      child: Text(strings.downloadLater),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: _isSubmitting
-                          ? null
-                          : () => _submit(startNow: true),
-                      icon: _isSubmitting
-                          ? const SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
-                              ),
-                            )
-                          : const Icon(Icons.download_rounded, size: 18),
-                      label: Text(context.strings.startNow),
-                      style: FilledButton.styleFrom(
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                      ),
+                    FilledButton(
+                      onPressed: _saving ? null : () => _submit(startNow: true),
+                      child: Text(strings.startNow),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ],
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildMetaChip(
-    BuildContext context, {
-    required String label,
-    required String value,
-    required IconData icon,
-  }) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 16, color: Colors.grey),
-        const SizedBox(width: 4),
-        Text(
-          '$label: ',
-          style: const TextStyle(fontSize: 12, color: Colors.grey),
-        ),
-        Flexible(
-          child: Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.bold,
-              fontFamily: 'monospace',
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildResumeChip(BuildContext context, bool isResumable) {
-    final statusColors = Theme.of(context).statusColors;
-    final color = isResumable ? statusColors.completed : statusColors.warning;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: color.withValues(alpha: 0.3)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            isResumable
-                ? Icons.check_circle_rounded
-                : Icons.info_outline_rounded,
-            size: 13,
-            color: color,
-          ),
-          const SizedBox(width: 4),
-          Flexible(
-            child: Text(
-              isResumable ? 'Resume Supported' : 'No Range / Single Stream',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.bold,
-                color: color,
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }

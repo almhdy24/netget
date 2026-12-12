@@ -34,6 +34,8 @@ class DownloadCard extends StatelessWidget {
     this.onSelectChanged,
   });
 
+  DownloadTask get _latestTask => manager.getTask(task.id) ?? task;
+
   void _openDetails(BuildContext context) {
     if (onTap != null) {
       onTap!();
@@ -48,6 +50,9 @@ class DownloadCard extends StatelessWidget {
   }
 
   void _showContextMenu(BuildContext context, [Offset? globalPosition]) {
+    final task = _latestTask;
+    final strings = context.strings;
+    final arabic = Directionality.of(context) == TextDirection.rtl;
     final overlay =
         Overlay.of(context).context.findRenderObject() as RenderBox?;
     final position =
@@ -85,17 +90,17 @@ class DownloadCard extends StatelessWidget {
                   size: 18,
                 ),
                 const SizedBox(width: 10),
-                Text(task.status.isActive ? 'Pause' : 'Resume'),
+                Text(task.status.isActive ? strings.pause : strings.resume),
               ],
             ),
           ),
-        const PopupMenuItem(
+        PopupMenuItem(
           value: 'open_folder',
           child: Row(
             children: [
               Icon(Icons.folder_open, size: 18),
               SizedBox(width: 10),
-              Text('Open folder'),
+              Text(strings.openFolder),
             ],
           ),
         ),
@@ -140,6 +145,15 @@ class DownloadCard extends StatelessWidget {
           ),
         ),
         if (task.status.isCompleted) ...[
+          PopupMenuItem(
+            value: 'rename',
+            child: Text(arabic ? 'تغيير اسم الملف' : 'Rename file'),
+          ),
+          if (Platform.isAndroid)
+            PopupMenuItem(
+              value: 'export',
+              child: Text(arabic ? 'حفظ نسخة في مجلد آخر' : 'Save a copy'),
+            ),
           const PopupMenuItem(
             value: 'nearby_share',
             child: Row(
@@ -230,6 +244,12 @@ class DownloadCard extends StatelessWidget {
         case 'nearby_share':
           NearbyShareSheet.show(context, task);
           break;
+        case 'rename':
+          _renameFile(context);
+          break;
+        case 'export':
+          _exportFile(context);
+          break;
         case 'share':
           _shareFile(context);
           break;
@@ -240,7 +260,7 @@ class DownloadCard extends StatelessWidget {
           manager.deleteTask(task.id, deleteFile: false);
           break;
         case 'delete_file':
-          manager.deleteTask(task.id, deleteFile: true);
+          _confirmDelete(context);
           break;
       }
     });
@@ -481,7 +501,9 @@ class DownloadCard extends StatelessWidget {
           _openDetails(context);
         }
       },
-      onLongPress: () => _showContextMenu(context),
+      onLongPress: onSelectChanged == null
+          ? () => _showContextMenu(context)
+          : () => onSelectChanged?.call(!isSelected),
       onSecondaryTapUp: (details) =>
           _showContextMenu(context, details.globalPosition),
       child: Container(
@@ -649,7 +671,9 @@ class DownloadCard extends StatelessWidget {
             _openDetails(context);
           }
         },
-        onLongPress: () => _showContextMenu(context),
+        onLongPress: onSelectChanged == null
+            ? () => _showContextMenu(context)
+            : () => onSelectChanged?.call(!isSelected),
         onSecondaryTapUp: (details) =>
             _showContextMenu(context, details.globalPosition),
         child: Padding(
@@ -702,7 +726,14 @@ class DownloadCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  _buildQuickActionButton(context, currentTask, statusColor),
+                  if (!isSelectionMode) ...[
+                    _buildQuickActionButton(context, currentTask, statusColor),
+                    IconButton(
+                      tooltip: context.strings.moreActions,
+                      icon: const Icon(Icons.more_vert),
+                      onPressed: () => _showContextMenu(context),
+                    ),
+                  ],
                 ],
               ),
 
@@ -923,7 +954,15 @@ class DownloadCard extends StatelessWidget {
     DownloadTask task,
     Color color,
   ) {
-    var label = _localizedStatus(context, task.status);
+    final arabic = Directionality.of(context) == TextDirection.rtl;
+    var label = switch (task.pauseReason) {
+      'verifying' => arabic ? 'جارٍ التحقق' : 'Verifying',
+      'charging' => arabic ? 'في انتظار الشحن' : 'Waiting for charging',
+      'queueSchedule' => arabic ? 'في انتظار الموعد' : 'Waiting for schedule',
+      'network' => context.strings.waitingForNetwork,
+      'budget' => arabic ? 'بلغ حد البيانات' : 'Data limit reached',
+      _ => _localizedStatus(context, task.status),
+    };
     if (task.status.isFailed &&
         (task.errorMessage?.contains('waiting for network') == true ||
             task.errorMessage?.contains('في انتظار الشبكة') == true)) {
@@ -1064,7 +1103,75 @@ class DownloadCard extends StatelessWidget {
     );
   }
 
+  Future<void> _renameFile(BuildContext context) async {
+    final task = _latestTask;
+    final arabic = Directionality.of(context) == TextDirection.rtl;
+    var name = task.fileName;
+    final newName = await showDialog<String>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(arabic ? 'تغيير اسم الملف' : 'Rename file'),
+        content: TextFormField(
+          initialValue: name,
+          autofocus: true,
+          onChanged: (value) => name = value,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: Text(context.strings.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, name.trim()),
+            child: Text(context.strings.save),
+          ),
+        ],
+      ),
+    );
+    if (newName == null || newName.isEmpty) return;
+    try {
+      await manager.renameCompletedFile(task.id, newName);
+    } on FileSystemException {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              arabic
+                  ? 'تعذّر تغيير الاسم. جرّب اسماً آخر.'
+                  : 'Could not rename the file. Try another name.',
+            ),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _exportFile(BuildContext context) async {
+    final arabic = Directionality.of(context) == TextDirection.rtl;
+    try {
+      final saved = await StorageService.instance.exportFile(
+        _latestTask.savePath,
+      );
+      if (saved && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(arabic ? 'حُفظت النسخة' : 'Copy saved')),
+        );
+      }
+    } on PlatformException {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              arabic ? 'تعذّر حفظ النسخة' : 'Could not save a copy',
+            ),
+          ),
+        );
+      }
+    }
+  }
+
   Future<void> _openFile(BuildContext context) async {
+    final task = _latestTask;
     final file = File(task.savePath);
     if (!await file.exists()) {
       if (context.mounted) {
@@ -1114,6 +1221,7 @@ class DownloadCard extends StatelessWidget {
   }
 
   Future<void> _shareFile(BuildContext context) async {
+    final task = _latestTask;
     final file = File(task.savePath);
     if (!await file.exists()) {
       if (context.mounted) {

@@ -779,38 +779,27 @@ class _DownloadDetailsScreenState extends State<DownloadDetailsScreen>
     bool isCopyable = false,
     VoidCallback? onCopy,
   }) {
+    final textTheme = Theme.of(context).textTheme;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(
-            width: 70,
-            child: Text(
-              label,
-              style: const TextStyle(
-                fontSize: 10.5,
-                color: Colors.grey,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
           Expanded(
-            child: Text(
-              value,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: NetGetUtils.tabularStyle(const TextStyle(fontSize: 11)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: textTheme.labelMedium),
+                const SizedBox(height: 2),
+                SelectableText(value, style: textTheme.bodySmall),
+              ],
             ),
           ),
           if (isCopyable && onCopy != null)
-            InkWell(
-              onTap: onCopy,
-              borderRadius: BorderRadius.circular(3),
-              child: const Padding(
-                padding: EdgeInsetsDirectional.only(start: 6),
-                child: Icon(Icons.copy, size: 14, color: Colors.grey),
-              ),
+            IconButton(
+              onPressed: onCopy,
+              tooltip: context.strings.copyLink,
+              icon: const Icon(Icons.copy_outlined, size: 18),
             ),
         ],
       ),

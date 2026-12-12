@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 import 'package:flutter/services.dart';
-import '../core/constants.dart';
 import '../core/segment_planner.dart';
 import '../core/utils.dart';
 import 'download_http_transport.dart';

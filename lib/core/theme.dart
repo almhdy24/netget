@@ -19,7 +19,7 @@ class NetGetStatusColors extends ThemeExtension<NetGetStatusColors> {
   });
 
   static const light = NetGetStatusColors(
-    downloading: Color(0xFF17634D),
+    downloading: Color(0xFF087F65),
     paused: Color(0xFF8B4C16),
     queued: Color(0xFF4D625A),
     completed: Color(0xFF28652F),
@@ -79,9 +79,9 @@ extension NetGetThemeDataX on ThemeData {
 
 class NetGetTheme {
   static const brandNavy = Color(0xFF102522);
-  static const brandDeepNavy = Color(0xFF0D1B18);
+  static const brandDeepNavy = Color(0xFF0C1412);
   static const brandCyan = Color(0xFF83E5BA);
-  static const brandBlue = Color(0xFF17634D);
+  static const brandBlue = Color(0xFF087F65);
   static const brandGreen = Color(0xFF28652F);
   static const brandWhite = Color(0xFFF4FBF7);
 
@@ -102,10 +102,10 @@ class NetGetTheme {
       onSecondaryContainer: Color(0xFF263E35),
       tertiary: brandGreen,
       error: errorRed,
-      surface: Color(0xFFF8FBF8),
+      surface: Colors.white,
       onSurface: brandNavy,
       onSurfaceVariant: Color(0xFF425950),
-      surfaceContainerLow: Color(0xFFEFF5F0),
+      surfaceContainerLow: Color(0xFFF6F8F7),
       surfaceContainerHigh: Color(0xFFE5EFE8),
       surfaceContainerHighest: Color(0xFFDFEAE2),
       outline: Color(0xFF768E81),
@@ -125,7 +125,7 @@ class NetGetTheme {
       onSecondaryContainer: Color(0xFFD5E8DD),
       tertiary: Color(0xFFA6D892),
       error: Color(0xFFFFA8AC),
-      surface: Color(0xFF142522),
+      surface: Color(0xFF17221F),
       onSurface: brandWhite,
       onSurfaceVariant: Color(0xFFB4C9BF),
       surfaceContainerLow: brandDeepNavy,

@@ -33,6 +33,8 @@ class MainActivity : FlutterActivity() {
         const val METHOD_CHANNEL = "com.elmahdi.netget/engine"
         const val EVENT_CHANNEL = "com.elmahdi.netget/events"
         private const val REQUEST_CODE_POST_NOTIFICATIONS = 2001
+        private const val REQUEST_IMPORT_LINKS = 2002
+        private const val REQUEST_EXPORT_FILE = 2003
     }
 
     private var downloadService: DownloadService? = null
@@ -40,6 +42,8 @@ class MainActivity : FlutterActivity() {
     private var eventSink: EventChannel.EventSink? = null
     private var pendingIntentUrl: String? = null
     private var pendingPermissionResult: MethodChannel.Result? = null
+    private var pendingDocumentResult: MethodChannel.Result? = null
+    private var exportSource: File? = null
 
     override fun shouldDestroyEngineWithHost(): Boolean = false
 
@@ -270,6 +274,43 @@ class MainActivity : FlutterActivity() {
                         result.error("BROWSER_FAILED", e.message, null)
                     }
                 }
+                "importLinkText", "exportFile" -> {
+                    if (pendingDocumentResult != null) {
+                        result.error("DOCUMENT_BUSY", "A document operation is already open", null)
+                        return@setMethodCallHandler
+                    }
+                    try {
+                        val exporting = call.method == "exportFile"
+                        val intent = Intent(if (exporting) Intent.ACTION_CREATE_DOCUMENT else Intent.ACTION_OPEN_DOCUMENT)
+                            .addCategory(Intent.CATEGORY_OPENABLE)
+                        if (exporting) {
+                            val path = call.argument<String>("path")
+                            val file = path?.let { File(it).canonicalFile }
+                            val roots = listOfNotNull(
+                                filesDir, getExternalFilesDir(null),
+                                File("/storage/emulated/0/Download/NetGet")
+                            )
+                            if (file == null || !file.isFile || roots.none {
+                                file.path.startsWith(it.canonicalPath + File.separator)
+                            }) {
+                                result.error("INVALID_FILE", "The download file is unavailable", null)
+                                return@setMethodCallHandler
+                            }
+                            exportSource = file
+                            intent.type = MimeTypeMap.getSingleton()
+                                .getMimeTypeFromExtension(file.extension.lowercase()) ?: "application/octet-stream"
+                            intent.putExtra(Intent.EXTRA_TITLE, file.name)
+                        } else {
+                            intent.type = "text/plain"
+                        }
+                        pendingDocumentResult = result
+                        startActivityForResult(intent, if (exporting) REQUEST_EXPORT_FILE else REQUEST_IMPORT_LINKS)
+                    } catch (e: Exception) {
+                        pendingDocumentResult = null
+                        exportSource = null
+                        result.error("DOCUMENT_FAILED", "Could not open the system file picker", null)
+                    }
+                }
                 "openFile" -> {
                     val filePath = call.argument<String>("path") ?: ""
                     try {
@@ -416,6 +457,56 @@ class MainActivity : FlutterActivity() {
                 }
             }
         )
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_IMPORT_LINKS && requestCode != REQUEST_EXPORT_FILE) return
+        val result = pendingDocumentResult ?: return
+        val uri = data?.data
+        val source = exportSource
+        exportSource = null
+        if (resultCode != RESULT_OK || uri == null || uri.scheme != "content") {
+            pendingDocumentResult = null
+            result.success(null)
+            return
+        }
+        val resolver = applicationContext.contentResolver
+        Thread {
+            try {
+                val value: Any = if (requestCode == REQUEST_EXPORT_FILE) {
+                    val file = requireNotNull(source)
+                    requireNotNull(resolver.openOutputStream(uri, "w")).use { output ->
+                        file.inputStream().use { input -> input.copyTo(output, 64 * 1024) }
+                    }
+                    true
+                } else {
+                    val maximum = 256 * 1024
+                    requireNotNull(resolver.openInputStream(uri)).use { input ->
+                        val output = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(8192)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count == -1) break
+                            if (output.size() + count > maximum) {
+                                throw IllegalArgumentException("Text file exceeds 256 KB")
+                            }
+                            output.write(buffer, 0, count)
+                        }
+                        output.toString("UTF-8")
+                    }
+                }
+                runOnUiThread {
+                    pendingDocumentResult = null
+                    result.success(value)
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    pendingDocumentResult = null
+                    result.error("DOCUMENT_IO", "Could not read or write the selected document", null)
+                }
+            }
+        }.start()
     }
 
     override fun onRequestPermissionsResult(

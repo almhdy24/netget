@@ -289,6 +289,35 @@ class _DataBudgetScreenState extends State<DataBudgetScreen> {
 
                 // Monthly Budget Settings Card
                 _buildMonthlyBudgetCard(context, colorScheme, isArabic),
+                const SizedBox(height: 12),
+                TextFormField(
+                  initialValue: (_settings.dailyBudgetBytes ?? 0) > 0
+                      ? '${_settings.dailyBudgetBytes! ~/ (1024 * 1024)}'
+                      : '',
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                    labelText: isArabic
+                        ? 'حد البيانات اليومي (م.ب)'
+                        : 'Daily mobile data limit (MB)',
+                    helperText: isArabic
+                        ? '٠ يعني بلا حد'
+                        : '0 means unlimited',
+                  ),
+                  onChanged: (value) {
+                    final mb = (int.tryParse(value) ?? 0).clamp(0, 1000000);
+                    unawaited(
+                      _updateSettings(
+                        _settings.copyWith(dailyBudgetBytes: mb * 1024 * 1024),
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  isArabic
+                      ? 'هذه تقديرات لاستهلاك NetGet. قد تختلف فاتورة المشغّل، والساعات المحددة لا تضمن إنترنت مجانياً.'
+                      : 'NetGet estimates transfer usage. Carrier billing may differ, including during configured free hours.',
+                ),
                 const SizedBox(height: 16),
 
                 // Free Windows List Card
@@ -448,8 +477,8 @@ class _DataBudgetScreenState extends State<DataBudgetScreen> {
                       children: [
                         Text(
                           isArabic
-                              ? '«وفّرت بيانات هاتف حقيقية»'
-                              : 'Mobile Data Saved',
+                              ? 'بيانات ضمن الساعات المحددة'
+                              : 'Data in configured hours',
                           style: TextStyle(
                             fontWeight: FontWeight.bold,
                             color: colorScheme.primary,
