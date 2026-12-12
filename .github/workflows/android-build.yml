@@ -8,6 +8,11 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      capture_baseline:
+        description: 'Render Flutter screenshots against this baseline commit'
+        required: false
+        type: string
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -15,6 +20,7 @@ concurrency:
 
 jobs:
   build:
+    if: github.event_name != 'workflow_dispatch' || inputs.capture_baseline == ''
     name: Build & Verify NetGet Android APK
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -55,21 +61,68 @@ jobs:
 
       - name: Stage Release Artifacts
         run: |
+          VERSION=$(awk '/^version:/ { print $2 }' pubspec.yaml)
           mkdir -p output
-          cp build/app/outputs/flutter-apk/app-release.apk output/NetGet-v1.0.0-release.apk
-          cp build/app/outputs/bundle/release/app-release.aab output/NetGet-v1.0.0-release.aab
+          cp build/app/outputs/flutter-apk/app-release.apk "output/NetGet-${VERSION%+*}-release.apk"
+          cp build/app/outputs/bundle/release/app-release.aab "output/NetGet-${VERSION%+*}-release.aab"
           ls -la output/
 
       - name: Upload Release APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: netget-release-apk
-          path: output/NetGet-v1.0.0-release.apk
+          path: output/*.apk
           retention-days: 14
 
       - name: Upload Release AAB Bundle Artifact
         uses: actions/upload-artifact@v4
         with:
           name: netget-release-aab
-          path: output/NetGet-v1.0.0-release.aab
+          path: output/*.aab
           retention-days: 14
+
+  capture:
+    if: github.event_name == 'workflow_dispatch' && inputs.capture_baseline != ''
+    name: Render before and after workspace screenshots
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.41.9'
+          channel: stable
+          cache: true
+      - name: Capture matching fixture screens
+        env:
+          BASELINE: ${{ inputs.capture_baseline }}
+        run: |
+          set -euo pipefail
+          [[ "$BASELINE" =~ ^[a-f0-9]{7,40}$ ]]
+          git worktree add --detach "$RUNNER_TEMP/netget-before" "$BASELINE"
+          cp test/ui/redesign_capture_test.dart "$RUNNER_TEMP/netget-before/test/ui/"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-roboto-unhinted fonts-noto-core
+          mkdir -p "$RUNNER_TEMP/netget-fonts" "$RUNNER_TEMP/netget-captures"
+          export NETGET_CAPTURE_FONTS="$RUNNER_TEMP/netget-fonts"
+          export NETGET_CAPTURE_ARABIC_FONT="$(find /usr/share/fonts -name NotoNaskhArabic-Regular.ttf -print -quit)"
+          cp "$(find /usr/share/fonts -name Roboto-Regular.ttf -print -quit)" "$NETGET_CAPTURE_FONTS"
+          flutter pub get
+          FONT_CACHE="$(dirname "$(command -v flutter)")/cache/artifacts/material_fonts"
+          cp "$FONT_CACHE/MaterialIcons-Regular.otf" "$NETGET_CAPTURE_FONTS"
+          NETGET_CAPTURE="$RUNNER_TEMP/netget-captures/after" flutter test test/ui/redesign_capture_test.dart
+          cd "$RUNNER_TEMP/netget-before"
+          flutter pub get
+          NETGET_CAPTURE="$RUNNER_TEMP/netget-captures/before" flutter test test/ui/redesign_capture_test.dart
+          for phase in before after; do
+            for scene in empty queue rtl; do
+              test -s "$RUNNER_TEMP/netget-captures/$phase-$scene.png"
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: netget-workspace-screenshots
+          path: ${{ runner.temp }}/netget-captures/*.png
+          if-no-files-found: error

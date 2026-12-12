@@ -27,7 +27,9 @@ void main() {
           final fonts = Platform.environment['NETGET_CAPTURE_FONTS']!;
           for (final entry in {
             'Capture UI': '$fonts/Roboto-Regular.ttf',
-            'Capture Arabic': '/system/fonts/NotoNaskhArabicUI-Regular.ttf',
+            'Capture Arabic':
+                Platform.environment['NETGET_CAPTURE_ARABIC_FONT'] ??
+                '/system/fonts/NotoNaskhArabicUI-Regular.ttf',
             'MaterialIcons': '$fonts/MaterialIcons-Regular.otf',
           }.entries) {
             final loader = FontLoader(entry.key);
